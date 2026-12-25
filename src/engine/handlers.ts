@@ -1,0 +1,143 @@
+import { getOrder, restock, say, shopOfAccount } from "../core/repo.ts";
+import { naira } from "../core/types.ts";
+import { parseAction } from "../gate/actions.ts";
+import { http } from "../payments/provider.ts";
+import { handleChat } from "./chat.ts";
+import { enqueue } from "./queue.ts";
+import { recordCredit, settle } from "./settle.ts";
+import type { JobContext } from "./worker.ts";
+
+type Handler = (ctx: JobContext) => Promise<void>;
+
+/**
+ * Tell the customer something about an order, through the same reply check as an agent. If the check
+ * refuses our own wording, that is logged as a fault, but it never undoes the work being reported.
+ */
+function tell(ctx: JobContext, orderId: string, text: string) {
+  const o = getOrder(ctx.deps.db, orderId)!;
+  const r = ctx.deps.gate.act({ shopId: o.shop_id, customerId: o.customer_id, orderId, jobId: ctx.job.id, actor: "system" }, { name: "reply", args: { text } });
+  if (r.status !== "done") ctx.log("notice.withheld", "system", { reason: r.message }, orderId);
+}
+const courier = <T>(ctx: JobContext, path: string, body?: object) =>
+  http<T>(`${ctx.deps.cfg.baseUrl}/world/courier${path}`, {
+    method: body ? "POST" : "GET", headers: { authorization: `Bearer ${ctx.deps.cfg.worldKey}`, "content-type": "application/json" },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+
+export const HANDLERS: Record<string, Handler> = {
+  chat: handleChat,
+
+  async open_account(ctx) {
+    const { db, bank, cfg } = ctx.deps, { orderId, ref } = ctx.job.payload;
+    const acc = await ctx.step("open", () => bank.open(ref, getOrder(db, orderId)!.total));
+    ctx.tx("save", () => {
+      const o = getOrder(db, orderId)!;
+      db.run("INSERT INTO pay_accounts VALUES (?,?) ON CONFLICT DO NOTHING", acc.account, orderId);
+      if (o.status !== "awaiting_payment" || o.pay_account) return;
+      db.run("UPDATE orders SET pay_account=?, pay_url=? WHERE id=?", acc.account, acc.url, orderId);
+      tell(ctx, orderId, acc.url
+        ? `Please pay ${naira(o.total)} here: ${acc.url}`
+        : `Please transfer ${naira(o.total)} to account ${acc.account}. It belongs to this order only.`);
+      enqueue(db, { shopId: o.shop_id, key: `reconcile:${orderId}`, kind: "reconcile", payload: { orderId }, runAt: Date.now() + cfg.reconcileEveryMs });
+    });
+  },
+
+  /** A signed webhook only tells us to go and ask the bank ourselves. */
+  async credit(ctx) {
+    const { bank, db, gate } = ctx.deps, shopId = ctx.job.shop_id;
+    const c = await ctx.step("ask_bank", () => bank.fetch(ctx.job.payload.externalId));
+    if (c && shopOfAccount(db, c.account) !== shopId) throw new Error("The bank's record is for another shop's account.");
+    if (!c?.settled) return ctx.log("credit.unconfirmed", bank.name, { externalId: ctx.job.payload.externalId });
+    ctx.tx("record", () => {
+      const r = recordCredit(ctx, c, bank.name, shopId);
+      if (r.fresh && r.orderId) settle(db, gate, { shopId, jobId: ctx.job.id }, r.orderId, c.amount, true);
+    });
+  },
+
+  /** Catches transfers whose webhook never came. Keeps a slower watch after the order is settled, so a second payment is not lost either. */
+  async reconcile(ctx) {
+    const { bank, db, gate, cfg } = ctx.deps, { orderId } = ctx.job.payload, shopId = ctx.job.shop_id;
+    const o = getOrder(db, orderId)!;
+    if (!o.pay_account || Date.now() - o.created_at > 24 * 3_600_000) return;
+    const found = await ctx.step("list", () => bank.list(o.pay_account!));
+    ctx.tx("record", () => {
+      for (const c of found.filter((c) => c.settled)) {
+        const r = recordCredit(ctx, c, bank.name, shopId);
+        if (r.fresh && r.orderId) settle(db, gate, { shopId, jobId: ctx.job.id }, r.orderId, c.amount, true);
+      }
+      const every = getOrder(db, orderId)!.status === "awaiting_payment" ? cfg.reconcileEveryMs : cfg.lateReconcileEveryMs;
+      enqueue(db, { shopId, key: `reconcile:${orderId}`, kind: "reconcile", payload: { orderId }, runAt: Date.now() + every });
+    });
+  },
+
+  async expire_order(ctx) {
+    const { db } = ctx.deps, { orderId, expires } = ctx.job.payload;
+    ctx.tx("expire", () => {
+      const o = getOrder(db, orderId)!;
+      if (o.status !== "awaiting_payment" || o.expires_at !== expires) return;
+      const paid = db.get<{ n: number }>("SELECT COUNT(*) n FROM evidence WHERE order_id=? AND kind='bank_credit'", orderId)!.n;
+      if (paid) return; // Part-paid orders wait for a person.
+      restock(db, o);
+      db.run("UPDATE orders SET status='expired' WHERE id=?", orderId);
+      ctx.log("order.expired", "timer", {}, orderId);
+      tell(ctx, orderId, "The time to pay for this order has run out, so I've put the items back. Message me if you still want them.");
+    });
+  },
+
+  async dispatch(ctx) {
+    const { db } = ctx.deps, p = ctx.job.payload;
+    // Safe to repeat: the courier returns the same shipment for the same key.
+    const s = await courier<{ id: string }>(ctx, "/dispatch", p);
+    ctx.failpoint("after_courier_call");
+    ctx.tx("save", () => {
+      db.run("UPDATE orders SET status='dispatched', tracking=? WHERE id=? AND status='releasing'", s.id, p.orderId);
+      ctx.log("courier.booked", "courier", { tracking: s.id, attempt: ctx.job.attempts });
+      tell(ctx, p.orderId, `Your order is on its way. Tracking number: ${s.id}.`);
+    });
+  },
+
+  async send_refund(ctx) {
+    const { db, bank } = ctx.deps, p = ctx.job.payload;
+    await bank.refund({ idem: p.idem, permit: p.permit, amount: p.amount, credits: p.credits });
+    ctx.tx("save", () => {
+      db.run("UPDATE refunds SET status='sent' WHERE id=?", p.refundId);
+      ctx.log("refund.sent", bank.name, { amount: p.amount });
+      tell(ctx, p.orderId, `Your refund of ${naira(p.amount)} has been sent.`);
+    });
+  },
+
+  /** The seller answered. Run the exact action they saw; no model gets to rephrase it. */
+  async approval_decided(ctx) {
+    const { db, gate } = ctx.deps;
+    ctx.tx("apply", () => {
+      const a = db.get<{ id: number; order_id: string; action: string; args: string; status: string }>("SELECT * FROM approvals WHERE id=?", ctx.job.payload.approvalId)!;
+      const o = getOrder(db, a.order_id)!;
+      if (a.status !== "approved") {
+        const what = { refund: "a refund", give_discount: "the discount", attach_payment: "that transfer" }[a.action] ?? "that";
+        return tell(ctx, o.id, a.action === "attach_payment" ? "The seller could not match that transfer to your order. Please use the account number for this order." : `The seller did not agree to ${what}.`);
+      }
+      const p = parseAction(a.action, JSON.parse(a.args));
+      if (!p.ok) throw new Error(p.error);
+      const r = gate.act({ shopId: o.shop_id, customerId: o.customer_id, orderId: o.id, jobId: ctx.job.id, actor: "seller" }, p.action);
+      if (r.status !== "done") return say(db, o.shop_id, o.customer_id, "Something changed on this order before the seller answered, so nothing was done. Please ask again.", "system");
+      if (a.action === "give_discount") tell(ctx, o.id, `Good news: the seller agreed. Your new total is ${naira(getOrder(db, o.id)!.total)}. Shall I open payment for it?`);
+      if (a.action === "attach_payment") {
+        const c = db.get<{ amount: number }>("SELECT amount FROM evidence WHERE id=?", JSON.parse(a.args).credit_id)!;
+        settle(db, gate, { shopId: o.shop_id, jobId: ctx.job.id }, o.id, c.amount, true);
+      }
+    });
+  },
+
+  async delivery(ctx) {
+    const { db } = ctx.deps;
+    const { shipment: s } = await ctx.step("ask_courier", () => courier<{ shipment: { id: string; order_id: string; status: string } | null }>(ctx, `/shipments/${ctx.job.payload.id}`));
+    if (s?.status !== "delivered") return;
+    ctx.tx("save", () => {
+      const r = db.run("INSERT INTO evidence (shop_id,order_id,kind,source,external_id,data,ts) VALUES (?,?,'delivery','courier',?,'{}',?) ON CONFLICT DO NOTHING", ctx.job.shop_id, s.order_id, s.id, Date.now());
+      if (!r.changes) return;
+      db.run("UPDATE orders SET status='delivered' WHERE id=? AND status='dispatched'", s.order_id);
+      ctx.log("evidence.delivery", "courier", { tracking: s.id }, s.order_id);
+      tell(ctx, s.order_id, "Your order has been delivered. Thank you for buying from us!");
+    });
+  },
+};

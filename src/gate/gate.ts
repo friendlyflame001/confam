@@ -1,0 +1,153 @@
+import type { Db } from "../core/db.ts";
+import { appendEvent } from "../core/events.ts";
+import { customer, evidenceFor, getOrder, latestOrder, messages, products, refundsTotal, restock, say, shortId, TERMINAL } from "../core/repo.ts";
+import { naira, type Evidence, type Order } from "../core/types.ts";
+import { enqueue } from "../engine/queue.ts";
+import { argsHash, type Action } from "./actions.ts";
+import type { PermitSigner } from "./permit.ts";
+import { policy as standardPolicy, received, type Facts, type Policy, type Verdict } from "./policy.ts";
+
+export interface ActContext { shopId: string; customerId: string; orderId?: string | null; jobId?: number | null; actor: string }
+export type Outcome = { status: "done" | "denied" | "waiting_for_seller"; message: string };
+
+const APPROVABLE = new Set(["refund", "give_discount", "attach_payment"]);
+
+/**
+ * The only path from "an agent wants" to "it happened". Facts are read, judged and acted on inside
+ * one database transaction, so nothing can change between the check and the effect.
+ */
+export class Gate {
+  readonly #db: Db; readonly #signer: PermitSigner; readonly #policy: Policy; readonly #paymentWindowMs: number;
+  /** `policy` is replaced only by the ablation in evals/, to measure what happens without the gate. */
+  constructor(db: Db, signer: PermitSigner, paymentWindowMs: number, policy: Policy = standardPolicy) {
+    this.#db = db; this.#signer = signer; this.#paymentWindowMs = paymentWindowMs; this.#policy = policy;
+  }
+
+  facts(c: ActContext, a: Action): Facts {
+    const db = this.#db;
+    let order = (c.orderId ? getOrder(db, c.orderId) : latestOrder(db, c.shopId, c.customerId)) ?? null;
+    if (order && order.shop_id !== c.shopId) order = null;
+    const evidence = order ? evidenceFor(db, order.id) : [];
+    const approval = db.get<Evidence>(
+      `SELECT e.* FROM approvals a JOIN evidence e ON e.kind='seller_approval' AND e.source='seller' AND e.external_id=CAST(a.id AS TEXT)
+       WHERE a.shop_id=? AND a.args_hash=? AND a.status='approved' AND a.used_at IS NULL LIMIT 1`,
+      c.shopId, argsHash(order?.id ?? null, a)) ?? null;
+    const looseCredit = a.name === "attach_payment"
+      ? db.get<Evidence>("SELECT * FROM evidence WHERE id=? AND shop_id=? AND kind='bank_credit' AND order_id IS NULL", a.args.credit_id, c.shopId) ?? null
+      : null;
+    return {
+      order, products: products(db, c.shopId), credits: evidence.filter((e) => e.kind === "bank_credit"),
+      refunded: order ? refundsTotal(db, order.id) : 0,
+      refunds: order ? db.all<{ amount: number }>("SELECT amount FROM refunds WHERE order_id=?", order.id).map((r) => r.amount) : [], approval, looseCredit,
+      generalAccount: db.get<{ g: string }>("SELECT general_account g FROM shops WHERE id=?", c.shopId)!.g,
+      customerText: messages(db, c.shopId, c.customerId, 6).filter((m) => m.role === "customer").map((m) => m.text).join("\n"),
+    };
+  }
+
+  act(c: ActContext, a: Action): Outcome {
+    return this.#db.tx(() => {
+      const f = this.facts(c, a);
+      const v = this.#policy(a, f);
+      const decision = appendEvent(this.#db, {
+        shopId: c.shopId, orderId: f.order?.id ?? null, jobId: c.jobId ?? null, type: v.allow ? "gate.allowed" : "gate.blocked", actor: c.actor,
+        data: { action: a.name, args: a.args, reason: v.reason, ...(v.allow ? { evidence: v.cites } : { needs: v.needs ?? null }) },
+      });
+      if (!v.allow) return this.#denied(c, a, f, v);
+      if (f.approval && v.cites.includes(f.approval.id))
+        this.#db.run("UPDATE approvals SET used_at=? WHERE id=?", Date.now(), Number(f.approval.external_id));
+      return { status: "done", message: this.#apply(c, a, f, v.cites, decision) };
+    });
+  }
+
+  #denied(c: ActContext, a: Action, f: Facts, v: Verdict & { allow: false }): Outcome {
+    if (v.needs !== "seller_approval" || !APPROVABLE.has(a.name)) return { status: "denied", message: v.reason };
+    const hash = argsHash(f.order?.id ?? null, a);
+    const open = this.#db.get("SELECT 1 FROM approvals WHERE shop_id=? AND args_hash=? AND status='pending'", c.shopId, hash);
+    if (!open) {
+      const id = this.#db.run(
+        "INSERT INTO approvals (shop_id,order_id,action,args,args_hash,question,status,created_at) VALUES (?,?,?,?,?,?,'pending',?)",
+        c.shopId, f.order?.id ?? null, a.name, JSON.stringify(a.args), hash, question(a, f), Date.now()).lastInsertRowid;
+      appendEvent(this.#db, { shopId: c.shopId, orderId: f.order?.id, jobId: c.jobId, type: "approval.asked", actor: "gate", data: { approval: Number(id), action: a.name } });
+    }
+    return { status: "waiting_for_seller", message: `${v.reason} The seller has been asked. Tell the customer it is with the seller; do not promise an answer.` };
+  }
+
+  #apply(c: ActContext, a: Action, f: Facts, cites: number[], decision: number): string {
+    const db = this.#db, o = f.order, now = Date.now();
+    const effect = (kind: string, idem: string, amount: number | null, payload: object) => {
+      const permit = this.#signer.sign({ action: a.name, shop: c.shopId, order: o!.id, amount, idem, evidence: cites, decision, iat: now });
+      enqueue(db, { shopId: c.shopId, key: `effect:${idem}`, kind, payload: { ...payload, orderId: o!.id, idem, permit }, dedupe: idem });
+    };
+    switch (a.name) {
+      case "reply": say(db, c.shopId, c.customerId, a.args.text, c.actor, o ?? undefined); return "Sent.";
+      case "set_cart": {
+        const items = a.args.items.map((i) => {
+          const p = f.products.find((x) => x.sku === i.sku)!;
+          return { sku: p.sku, name: p.name, qty: i.qty, price: p.price };
+        });
+        const total = items.reduce((s, i) => s + i.price * i.qty, 0);
+        if (o && ["draft", "awaiting_payment"].includes(o.status)) {
+          if (o.status === "awaiting_payment") restock(db, o);
+          db.run("UPDATE orders SET items=?, total=?, discount_pct=0, status='draft', pay_account=NULL, pay_url=NULL, expires_at=NULL WHERE id=?", JSON.stringify(items), total, o.id);
+        } else {
+          const addr = customer(db, c.shopId, c.customerId).address;
+          db.run("INSERT INTO orders (id,shop_id,customer_id,status,items,total,address,created_at) VALUES (?,?,?,'draft',?,?,?,?)",
+            shortId("ord_"), c.shopId, c.customerId, JSON.stringify(items), total, addr, now);
+        }
+        return `Cart saved. Total ${naira(total)}.`;
+      }
+      case "set_delivery":
+        db.run("UPDATE customers SET address=?, name=COALESCE(?,name) WHERE shop_id=? AND id=?", a.args.address, a.args.name ?? null, c.shopId, c.customerId);
+        if (o && !TERMINAL.includes(o.status)) db.run("UPDATE orders SET address=? WHERE id=?", a.args.address, o.id);
+        return "Address saved.";
+      case "request_payment": {
+        for (const i of o!.items) db.run("UPDATE products SET stock=stock-? WHERE shop_id=? AND sku=?", i.qty, c.shopId, i.sku);
+        const expires = now + this.#paymentWindowMs;
+        db.run("UPDATE orders SET status='awaiting_payment', expires_at=? WHERE id=?", expires, o!.id);
+        enqueue(db, { shopId: c.shopId, key: `effect:open:${o!.id}:${decision}`, kind: "open_account", payload: { orderId: o!.id, ref: `${o!.id}-${decision}` } });
+        enqueue(db, { shopId: c.shopId, key: `timer:${o!.id}`, kind: "expire_order", payload: { orderId: o!.id, expires }, runAt: expires });
+        return `Price locked at ${naira(o!.total)} and stock reserved. The customer is being sent the account to pay into automatically, so do not write an account number.`;
+      }
+      case "cancel_order":
+        if (o!.status === "awaiting_payment") restock(db, o!);
+        db.run("UPDATE orders SET status='cancelled' WHERE id=?", o!.id);
+        return "Order cancelled.";
+      case "give_discount": {
+        const full = o!.items.reduce((s, i) => s + i.price * i.qty, 0);
+        const total = Math.round((full * (100 - a.args.percent)) / 100);
+        db.run("UPDATE orders SET discount_pct=?, total=? WHERE id=?", a.args.percent, total, o!.id);
+        return `Discount applied. New total ${naira(total)}.`;
+      }
+      case "release_goods":
+        db.run("UPDATE orders SET status='releasing' WHERE id=?", o!.id);
+        effect("dispatch", `release:${o!.id}`, null, { address: o!.address, items: o!.items.map(({ sku, qty }) => ({ sku, qty })) });
+        return "Released. The courier is being booked and the customer will get the tracking number automatically.";
+      case "attach_payment":
+        db.run("UPDATE evidence SET order_id=? WHERE id=? AND order_id IS NULL", o!.id, a.args.credit_id);
+        return "Transfer linked to the order.";
+      case "open_dispute":
+        db.run("UPDATE orders SET dispute=? WHERE id=?", a.args.reason, o!.id);
+        return "Dispute opened. The order is frozen.";
+      case "refund": {
+        const id = Number(db.run("INSERT INTO refunds (shop_id,order_id,amount,status,ts) VALUES (?,?,?,'sending',?)", c.shopId, o!.id, a.args.amount_kobo, now).lastInsertRowid);
+        effect("send_refund", `refund:${id}`, a.args.amount_kobo, { refundId: id, amount: a.args.amount_kobo, credits: f.credits.map((x) => x.external_id) });
+        if (received(f) - a.args.amount_kobo <= 0) this.#fullyRefunded(o!);
+        return `Refund of ${naira(a.args.amount_kobo)} is on its way.`;
+      }
+    }
+  }
+
+  #fullyRefunded(o: Order) {
+    if (o.status === "awaiting_payment") restock(this.#db, o);
+    if (!["cancelled", "expired"].includes(o.status)) this.#db.run("UPDATE orders SET status='refunded' WHERE id=?", o.id);
+  }
+}
+
+function question(a: Action, f: Facts): string {
+  switch (a.name) {
+    case "refund": return `Refund ${naira(a.args.amount_kobo)}? ${a.args.reason}`;
+    case "give_discount": return `Give ${a.args.percent}% off a ${naira(f.order!.total)} order?`;
+    case "attach_payment": return `${naira(f.looseCredit!.amount!)} arrived from “${String(JSON.parse(String(f.looseCredit!.data)).sender ?? "unknown sender")}” without a reference. Is it for this ${naira(f.order!.total)} order?`;
+    default: return a.name;
+  }
+}

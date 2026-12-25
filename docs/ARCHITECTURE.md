@@ -1,0 +1,58 @@
+# Architecture
+
+```mermaid
+flowchart LR
+  C[Customer chat] --> Q
+  B[Bank webhook] -->|signature checked, treated as a hint| Q
+  S[Seller decision] --> Q
+  Q[(Durable job queue)] --> W[Worker process]
+  W --> R[Router] --> A[Order, payment, delivery and dispute agents]
+  A -->|proposed action| G{Gate}
+  W -->|asks the bank directly| V[(Evidence)]
+  V --> G
+  G -->|allowed: change and log entry in one transaction| DB[(Records and hash-chained log)]
+  G -->|signed permit| X[Courier and bank refunds]
+  G -->|refused, with the reason| A
+```
+
+Two processes share one SQLite database: the **server** (HTTP, supervisor) and the **worker** (agents and effects). The supervisor restarts the worker when it dies and puts its unfinished jobs back in the queue.
+
+## Where things live
+
+| Path | Job |
+|---|---|
+| `src/gate/policy.ts` | The rules. A pure function: action and facts in, verdict out. |
+| `src/gate/gate.ts` | Reads facts, judges and applies in one transaction. Signs permits. |
+| `src/gate/grounding.ts` | Checks outgoing messages against the records. |
+| `src/agents/` | Agent roles, tool lists, model client, and the rule-based fallback. |
+| `src/engine/` | Queue, journal, job handlers and settlement. |
+| `src/payments/` | One interface, two providers: simulated bank and Paystack. |
+| `src/world/` | The simulated bank and courier, with fault injection. |
+
+## Agents
+
+- **Routing:** obvious messages are routed by rules. Only unclear ones cost a model call.
+- **Least privilege:** each agent has a short tool list, enforced by the runtime. The order agent has no way to release goods.
+- **Self-correction:** a refused or malformed action comes back with its reason, for up to six rounds. After that the customer gets a status written from the records.
+- **Memory:** agents see a fresh snapshot of the records on every round, plus recent messages. They never rely on their own recollection of an order's state.
+- **Money path:** matching a payment and releasing the goods uses no model, so it keeps working at the same speed when every model is down.
+
+## What happens when things fail
+
+| Failure | Response |
+|---|---|
+| Model slow, rate-limited or down | Timeout, one retry, fallback model, then rules. A circuit breaker skips a failing model for 30 seconds. |
+| Worker killed mid-job | The job reruns. Finished steps, including model answers, come from a journal instead of happening again. |
+| Killed after calling the courier, before saving | The call repeats with the same key and the courier returns the same booking. |
+| Worker freezes and wakes up later | Its lease has a fencing number, so its writes are refused. |
+| Webhook lost, repeated or forged | Lost: a regular check asks the bank. Repeated: the transfer is already on record. Forged: refused, and logged. |
+| Bank or courier down for hours | Jobs that touch money or goods retry until they succeed. The log flags them after ten attempts. |
+| Short, extra, late, duplicate or unlabelled payment | Waits for the balance, asks the seller about a refund, or asks the seller whose it is. |
+
+## Limits
+
+- The reply check is pattern matching. Vague misleading wording can get through, so every message also carries a status line written from the records.
+- The gate's private key lives in the same process as the agents. Agents have no tool that reaches it, but a compromised server would. Production should move signing to a separate service.
+- The audit log detects edits, not a full rewrite by someone who controls the database. Publishing the latest hash elsewhere would close that.
+- SQLite suits one machine. The queue and journal use plain SQL, so the path to several machines is Postgres with row locking.
+- The demo gives one visitor both the customer's and the seller's keys. The API still keeps the roles apart.

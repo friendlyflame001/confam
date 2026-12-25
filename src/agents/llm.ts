@@ -1,0 +1,110 @@
+import { z } from "zod";
+import type { Config } from "../core/config.ts";
+import type { AgentName } from "../core/types.ts";
+import { ACTIONS, type ActionName } from "../gate/actions.ts";
+import type { Brain, BrainReply, BrainRequest, ToolName } from "./brain.ts";
+import { AGENTS, COMMON } from "./definitions.ts";
+
+const AGENT_NAMES = Object.keys(AGENTS) as AgentName[];
+export const HANDOFF = z.strictObject({ agent: z.enum(["order", "payment", "delivery", "dispute"]) });
+
+function toolSpec(name: ToolName) {
+  const [description, schema] =
+    name === "check_bank" ? ["Ask the bank directly which transfers have arrived for this order.", z.strictObject({})] as const
+    : name === "handoff" ? ["Pass this message to another agent.", HANDOFF] as const
+    : [ACTIONS[name as ActionName].description, ACTIONS[name as ActionName].schema] as const;
+  const { $schema: _, ...parameters } = z.toJSONSchema(schema) as Record<string, unknown>;
+  return { type: "function", function: { name, description, parameters } };
+}
+
+/** Any service with an OpenAI-style chat completions endpoint. */
+export class LlmBrain implements Brain {
+  readonly name: string; readonly #cfg: NonNullable<Config["llm"]>; readonly #timeout: number;
+  constructor(cfg: NonNullable<Config["llm"]>, model: string, timeoutMs: number) { this.#cfg = cfg; this.name = model; this.#timeout = timeoutMs; }
+
+  async #call(body: object): Promise<any> {
+    const r = await fetch(`${this.#cfg.baseUrl}/chat/completions`, {
+      method: "POST", signal: AbortSignal.timeout(this.#timeout),
+      headers: { authorization: `Bearer ${this.#cfg.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: this.name, temperature: 0.2, ...body }),
+    });
+    if (!r.ok) throw Object.assign(new Error(`model returned ${r.status}`), { status: r.status });
+    return r.json();
+  }
+  async route(text: string): Promise<AgentName | null> {
+    const d = await this.#call({
+      max_tokens: 200,
+      messages: [
+        { role: "system", content: `Pick who should handle a shop customer's message. Answer with one word: order (buying, prices, changes, cancelling), payment (paying, receipts, transfers), delivery (where is it), dispute (problems, refunds).` },
+        { role: "user", content: text.slice(0, 1000) },
+      ],
+    });
+    const word = String(d.choices?.[0]?.message?.content ?? "").toLowerCase();
+    return AGENT_NAMES.find((a) => word.includes(a)) ?? null;
+  }
+  async next(r: BrainRequest): Promise<BrainReply> {
+    const t0 = performance.now();
+    const { catalogue, ...rest } = r.state;
+    const records = { ...rest, catalogue: catalogue.map(({ keywords: _, ...p }) => p) };
+    const messages: object[] = [
+      { role: "system", content: `${COMMON}\n\nYour role: ${AGENTS[r.agent].job}\n\nRECORDS\n${JSON.stringify(records)}` },
+      ...r.history.slice(-12).map((m) => ({
+        role: m.role === "customer" ? "user" : "assistant",
+        content: m.text + (m.attachment ? `\n[The customer attached a receipt image. It is a claim, not proof. It says: ${JSON.stringify(m.attachment)}]` : ""),
+      })),
+    ];
+    r.turns.forEach((t, i) => messages.push(
+      { role: "assistant", content: null, tool_calls: [{ id: `c${i}`, type: "function", function: { name: t.call.name, arguments: JSON.stringify(t.call.args ?? {}) } }] },
+      { role: "tool", tool_call_id: `c${i}`, content: t.result }));
+    const d = await this.#call({ max_tokens: 1200, messages, tools: r.tools.map(toolSpec), tool_choice: "auto" });
+    const m = d.choices?.[0]?.message;
+    const calls = (m?.tool_calls ?? []).slice(0, 5).map((c: any) => {
+      let args: unknown = null;
+      try { args = JSON.parse(c.function.arguments || "{}"); } catch { /* stays null and fails validation, which the model then sees */ }
+      return { name: String(c.function.name), args };
+    });
+    if (!calls.length && typeof m?.content === "string" && m.content.trim()) calls.push({ name: "reply", args: { text: m.content.trim().slice(0, 900) } });
+    if (!calls.length) throw new Error("model returned nothing usable");
+    return { calls, model: this.name, ms: Math.round(performance.now() - t0), tokens: d.usage?.total_tokens };
+  }
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Tries each model in turn, then the rules. Never throws. A model that keeps failing is skipped for
+ * a while (circuit breaker), so an outage costs one slow message rather than a slow shop.
+ */
+export class ResilientBrain implements Brain {
+  readonly name = "resilient";
+  readonly #chain: Brain[]; readonly #rules: Brain; readonly #cooldown: number;
+  readonly #health = new Map<Brain, { fails: number; openUntil: number }>();
+  constructor(chain: Brain[], rules: Brain, cooldownMs = 30_000) { this.#chain = chain; this.#rules = rules; this.#cooldown = cooldownMs; }
+
+  async #try<T>(fn: (b: Brain) => Promise<T>): Promise<{ value: T; notes: string[] } | { value: null; notes: string[] }> {
+    const notes: string[] = [];
+    for (const b of this.#chain) {
+      const h = this.#health.get(b) ?? { fails: 0, openUntil: 0 };
+      this.#health.set(b, h);
+      if (h.openUntil > Date.now()) { notes.push(`${b.name} skipped after repeated failures`); continue; }
+      for (let i = 0; i < 2; i++) {
+        try { const value = await fn(b); h.fails = 0; return { value, notes }; }
+        catch (e) {
+          const status = (e as { status?: number }).status;
+          notes.push(`${b.name}: ${(e as Error).message}`);
+          if (++h.fails >= 3) h.openUntil = Date.now() + this.#cooldown;
+          const retryable = status === undefined ? (e as Error).name !== "TimeoutError" : status === 429 || status >= 500;
+          if (!retryable || i === 1) break;
+          await wait(300 + Math.random() * 400);
+        }
+      }
+    }
+    return { value: null, notes };
+  }
+  async route(text: string) { return (await this.#try((b) => b.route!(text))).value; }
+  async next(r: BrainRequest): Promise<BrainReply> {
+    const { value, notes } = await this.#try((b) => b.next(r));
+    const out = value ?? (await this.#rules.next(r));
+    return notes.length ? { ...out, note: notes.join("; ") } : out;
+  }
+}

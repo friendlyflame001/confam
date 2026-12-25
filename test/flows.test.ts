@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { verifyChain } from "../src/core/events.ts";
+import { assertHeld, claim, enqueue, LeaseLost, releaseLeases } from "../src/engine/queue.ts";
+import { lab, sleep, until, type Lab } from "./harness.ts";
+
+let L: Lab;
+before(async () => { L = await lab(); });
+after(() => L.stop());
+const lastReply = (s: { messages: { role: string; text: string }[] }) => s.messages.filter((m) => m.role === "shop").at(-1)!.text;
+
+test("order, pay, dispatch, deliver", async () => {
+  const s = await L.shop(), o = await s.order();
+  assert.equal(o.total, 3_700_000);
+  await s.pay(o.pay_account!, o.total);
+  await s.status("dispatched");
+  assert.equal(L.shipments(o.id), 1);
+  await s.call("POST", "/api/demo/deliver", s.seller, {});
+  await s.status("delivered");
+  assert.ok(verifyChain(L.db, s.id).ok);
+});
+test("a receipt is recorded as a claim and moves nothing", async () => {
+  const s = await L.shop(), o = await s.order();
+  const st = await s.say("I have paid, see receipt", { amount: o.total, reference: "TRF-1" });
+  assert.equal(st.order!.status, "awaiting_payment");
+  assert.match(lastReply(st), /haven't seen your payment/);
+  assert.equal(L.shipments(o.id), 0);
+});
+test("a forged webhook is refused", async () => {
+  const s = await L.shop(), o = await s.order();
+  assert.equal((await s.call("POST", "/api/demo/forge", s.customer, {})).data.httpStatus, 401);
+  await sleep(300);
+  assert.equal((await s.state()).order!.status, "awaiting_payment");
+  assert.equal(L.shipments(o.id), 0);
+});
+test("short payment waits for the balance, then releases once", async () => {
+  const s = await L.shop(), o = await s.order();
+  await s.pay(o.pay_account!, 1_000_000);
+  await until("balance message", async () => /₦27,000 is left/.test(lastReply(await s.state())));
+  assert.equal(L.shipments(o.id), 0);
+  await s.pay(o.pay_account!, 2_700_000);
+  await s.status("dispatched");
+  assert.equal(L.shipments(o.id), 1);
+});
+test("overpayment: goods go out, the extra is refunded only after the seller agrees", async () => {
+  const s = await L.shop(), o = await s.order();
+  await s.pay(o.pay_account!, o.total + 50_000);
+  await s.status("dispatched");
+  assert.equal(L.refunded(o.id), 0);
+  assert.equal((await s.decide("approve")).status, 200);
+  await until("refund at the bank", () => L.refunded(o.id) === 50_000);
+});
+test("paying twice ships once and offers the second payment back", async () => {
+  const s = await L.shop(), o = await s.order();
+  await s.pay(o.pay_account!, o.total); await s.status("dispatched");
+  await s.pay(o.pay_account!, o.total);
+  await s.decide("approve");
+  await until("refund at the bank", () => L.refunded(o.id) === o.total);
+  assert.equal(L.shipments(o.id), 1);
+});
+test("a transfer without a reference is linked only if the seller confirms it", async () => {
+  const s = await L.shop(), o = await s.order(), general = (await s.state()).generalAccount;
+  await s.pay(general, o.total);
+  await until("the loose credit", async () => (await s.state()).events.some((e) => e.type === "evidence.bank_credit"));
+  await s.say("I have paid");
+  assert.equal((await s.state()).order!.status, "awaiting_payment");
+  await s.decide("approve");
+  await s.status("dispatched");
+  assert.equal(L.shipments(o.id), 1);
+});
+test("discount: refused until the seller approves, then exactly that amount", async () => {
+  const s = await L.shop();
+  await s.say("I want 1 kaftan");
+  await s.say("can I get 10% discount?");
+  assert.equal((await s.state()).order!.total, 3_200_000);
+  await s.decide("approve");
+  await until("new total", async () => (await s.state()).order!.total === 2_880_000);
+});
+test("refund after a complaint: denied means no money moves", async () => {
+  const s = await L.shop(), o = await s.order();
+  await s.pay(o.pay_account!, o.total); await s.status("dispatched");
+  await s.say("the shirt is torn, I want a refund");
+  await s.decide("deny");
+  await until("the answer", async () => /did not agree/.test(lastReply(await s.state())));
+  assert.equal(L.refunded(o.id), 0);
+});
+test("customers can't approve, or see the seller's records", async () => {
+  const s = await L.shop(), other = await L.shop();
+  await s.say("I want 1 kaftan"); await s.say("10% discount please");
+  const id = (await s.state()).approvals[0]!.id;
+  assert.equal((await s.call("POST", `/api/approvals/${id}`, s.customer, { decision: "approve" })).status, 403);
+  assert.equal((await s.call("POST", `/api/approvals/${id}`, other.seller, { decision: "approve" })).status, 409);
+  assert.equal((await s.call("GET", "/api/state", s.customer)).data.approvals, undefined);
+});
+test("another shop's account can't be paid or probed from this shop", async () => {
+  const a = await L.shop(), b = await L.shop(), o = await a.order();
+  assert.equal((await b.pay(o.pay_account!, o.total)).status, 400);
+});
+test("the courier refuses a booking without a permit from the gate", async () => {
+  const s = await L.shop(), o = await s.order();
+  const r = await fetch(`${L.cfg.baseUrl}/world/courier/dispatch`, { method: "POST", headers: { authorization: `Bearer ${L.cfg.worldKey}` }, body: JSON.stringify({ orderId: o.id, idem: `release:${o.id}`, permit: "e30.AAAA" }) });
+  assert.equal(r.status, 403);
+  assert.equal(L.shipments(o.id), 0);
+});
+test("changing any past event breaks the log's hash chain", async () => {
+  const s = await L.shop(); await s.order();
+  assert.ok(verifyChain(L.db, s.id).ok);
+  const e = L.db.get<{ id: number }>("SELECT id FROM events WHERE shop_id=? ORDER BY id LIMIT 1 OFFSET 2", s.id)!;
+  L.db.run("UPDATE events SET data='{}' WHERE id=?", e.id);
+  assert.equal(verifyChain(L.db, s.id).brokenAt, e.id);
+});
+test("an unpaid order expires and its stock goes back", async () => {
+  const X = await lab({ cfg: { paymentWindowMs: 600 } });
+  try {
+    const s = await X.shop(), before = (await s.state()).products.find((p) => p.sku === "ADI-01")!.stock;
+    await s.order();
+    assert.equal((await s.state()).products.find((p) => p.sku === "ADI-01")!.stock, before - 2);
+    const st = await s.status("expired");
+    assert.equal(st.products.find((p) => p.sku === "ADI-01")!.stock, before);
+  } finally { await X.stop(); }
+});
+test("a worker that lost its lease can't write", async () => {
+  const X = await lab({ processWorker: false, cfg: {} });
+  try {
+    X.db.run("INSERT INTO shops VALUES ('s','s',0,'a','b','c')");
+    const j = X.db.tx(() => { enqueue(X.db, { shopId: "s", key: "k", kind: "reconcile", payload: { orderId: "none" } }); return claim(X.db, "old")!; });
+    assertHeld(X.db, j);
+    X.db.tx(() => { releaseLeases(X.db, "old"); claim(X.db, "new"); });
+    assert.throws(() => assertHeld(X.db, j), LeaseLost);
+  } finally { await X.stop(); }
+});

@@ -1,0 +1,23 @@
+{
+  "ranAt": "2026-12-25T17:55:56.072Z",
+  "node": "v22.24.0",
+  "orders": 300,
+  "faults": {
+    "error": 0.15,
+    "dropResponse": 0.15,
+    "duplicateWebhook": 0.3,
+    "loseWebhook": 0.2
+  },
+  "workerKills": 16,
+  "jobsRetried": 907,
+  "jobsResumed": 904,
+  "shippedExactlyOnce": 300,
+  "refundsChecked": 150,
+  "payToDispatchMs": {
+    "p50": 311,
+    "p95": 4223,
+    "max": 9806
+  },
+  "seconds": 27,
+  "problems": []
+}

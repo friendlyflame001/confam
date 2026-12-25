@@ -1,0 +1,220 @@
+import { readFileSync } from "node:fs";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { loadConfig, type Config } from "./core/config.ts";
+import { openDb, type Db } from "./core/db.ts";
+import { appendEvent, verifyChain, type EventRow } from "./core/events.ts";
+import { approvals, createShop, evidenceFor, latestOrder, listOrders, messages, products, refundsTotal, shopOfAccount } from "./core/repo.ts";
+import { provider } from "./engine/boot.ts";
+import { enqueue } from "./engine/queue.ts";
+import { loadSigner } from "./gate/permit.ts";
+import { signatureOk } from "./payments/provider.ts";
+import { Supervisor } from "./supervisor.ts";
+import { World, type Faults } from "./world/world.ts";
+
+class HttpError extends Error { readonly status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
+type Role = "customer" | "seller";
+interface Ctx { shopId: string; role: Role; body: any; url: URL; param: string }
+
+const WEB = new URL("./web/", import.meta.url);
+const FILES: Record<string, [string, string]> = {
+  "/": ["index.html", "text/html; charset=utf-8"], "/app.js": ["app.js", "text/javascript; charset=utf-8"], "/style.css": ["style.css", "text/css; charset=utf-8"],
+};
+
+/** Fixed-window limiter. Enough to protect a public demo and its model quota. */
+class Limiter {
+  #hits = new Map<string, { n: number; reset: number }>();
+  take(key: string, max: number, windowMs: number) {
+    const now = Date.now(), h = this.#hits.get(key);
+    if (this.#hits.size > 10_000) for (const [k, v] of this.#hits) if (v.reset < now) this.#hits.delete(k);
+    if (!h || h.reset < now) return void this.#hits.set(key, { n: 1, reset: now + windowMs });
+    if (++h.n > max) throw new HttpError(429, "That's a lot of requests. Wait a minute and try again.");
+  }
+}
+async function readBody(req: IncomingMessage): Promise<Buffer> {
+  const parts: Buffer[] = []; let size = 0;
+  for await (const c of req) { size += c.length; if (size > 64_000) throw new HttpError(413, "Request is too large."); parts.push(c); }
+  return Buffer.concat(parts);
+}
+const json = (raw: Buffer) => { try { return raw.length ? JSON.parse(raw.toString()) : {}; } catch { throw new HttpError(400, "The request body is not valid JSON."); } };
+const need = (ok: unknown, status: number, message: string) => { if (!ok) throw new HttpError(status, message); };
+
+export interface Running { cfg: Config; db: Db; world: World; supervisor: Supervisor | null; close(): Promise<void> }
+
+export async function startServer(over: Partial<Config> = {}, opt: { worker?: boolean; faults?: Faults; limits?: boolean } = {}): Promise<Running> {
+  const cfg = loadConfig(process.env, over), db = openDb(cfg.dataDir);
+  const world = new World(cfg, loadSigner(cfg.dataDir).publicKey, opt.faults);
+  const bank = provider(cfg), limiter = new Limiter(), streams = new Set<{ shopId: string; res: ServerResponse; seen: number }>();
+  const limit = (k: string, max: number, ms: number) => { if (opt.limits !== false) limiter.take(k, max, ms); };
+  let supervisor: Supervisor | null = null;
+
+  const auth = (req: IncomingMessage): { shopId: string; role: Role } => {
+    const t = req.headers.authorization?.replace(/^Bearer /, "") ?? "";
+    const s = db.get<{ id: string; seller_token: string }>("SELECT id, seller_token FROM shops WHERE customer_token=? OR seller_token=?", t, t);
+    if (!s) throw new HttpError(401, "This session has ended. Reload the page to start a new shop.");
+    return { shopId: s.id, role: s.seller_token === t ? "seller" : "customer" };
+  };
+
+  const routes: Record<string, { role: Role | "any"; run: (c: Ctx) => unknown }> = {
+    "GET /api/state": { role: "any", run: ({ shopId, role }) => {
+      const o = latestOrder(db, shopId, "c1");
+      const shared = {
+        messages: messages(db, shopId, "c1", 80), order: o ?? null,
+        generalAccount: db.get<{ g: string }>("SELECT general_account g FROM shops WHERE id=?", shopId)!.g,
+        busy: !!db.get("SELECT 1 FROM jobs WHERE shop_id=? AND kind='chat' AND status IN ('queued','running')", shopId),
+      };
+      if (role === "customer") return shared;
+      const after = db.all<EventRow>("SELECT * FROM events WHERE shop_id=? ORDER BY id DESC LIMIT 150", shopId);
+      return {
+        ...shared, orders: listOrders(db, shopId), products: products(db, shopId), approvals: approvals(db, shopId),
+        evidence: o ? evidenceFor(db, o.id) : [], refunded: o ? refundsTotal(db, o.id) : 0,
+        claims: db.all("SELECT id,kind,data,ts FROM claims WHERE shop_id=? ORDER BY id DESC LIMIT 10", shopId).map((c: any) => ({ ...c, data: JSON.parse(c.data) })),
+        events: after.reverse().map(({ id, order_id, job_id, type, actor, data, ts, hash }) => ({ id, order_id, job_id, type, actor, data: JSON.parse(data), ts, hash: hash.slice(0, 10) })),
+        worker: { alive: supervisor?.alive ?? true },
+      };
+    } },
+    "POST /api/messages": { role: "customer", run: ({ shopId, body }) => {
+      limit(`msg:${shopId}`, 40, 10 * 60_000);
+      const text = typeof body.text === "string" ? body.text.trim() : "";
+      need(text && text.length <= 1000, 400, "Write a message of up to 1,000 characters.");
+      const r = body.receipt;
+      const receipt = r && typeof r === "object" ? { amount: Number(r.amount) || 0, reference: String(r.reference ?? "").slice(0, 40), status: "Successful" } : null;
+      return db.tx(() => {
+        const id = Number(db.run("INSERT INTO messages (shop_id,customer_id,role,text,attachment,ts) VALUES (?,'c1','customer',?,?,?)", shopId, text, receipt && JSON.stringify(receipt), Date.now()).lastInsertRowid);
+        const orderId = latestOrder(db, shopId, "c1")?.id ?? null;
+        if (receipt) db.run("INSERT INTO claims (shop_id,order_id,kind,data,ts) VALUES (?,?,'receipt',?,?)", shopId, orderId, JSON.stringify(receipt), Date.now());
+        appendEvent(db, { shopId, orderId, type: receipt ? "claim.receipt" : "message.in", actor: "customer", data: receipt ?? { text: text.slice(0, 140) } });
+        enqueue(db, { shopId, key: `chat:${shopId}:c1`, kind: "chat", payload: { customerId: "c1", messageId: id } });
+        return { id };
+      });
+    } },
+    "POST /api/approvals/:id": { role: "seller", run: ({ shopId, body, param }) => db.tx(() => {
+      const status = body.decision === "approve" ? "approved" : body.decision === "deny" ? "denied" : null;
+      need(status, 400, "Choose approve or deny.");
+      const a = db.get<{ id: number; order_id: string; args_hash: string; action: string }>("SELECT * FROM approvals WHERE id=? AND shop_id=? AND status='pending'", Number(param), shopId);
+      if (!a) throw new HttpError(409, "This request has already been answered.");
+      db.run("UPDATE approvals SET status=?, decided_at=? WHERE id=?", status, Date.now(), a.id);
+      if (status === "approved")
+        db.run("INSERT INTO evidence (shop_id,order_id,kind,source,external_id,data,ts) VALUES (?,?,'seller_approval','seller',?,?,?)", shopId, a.order_id, String(a.id), JSON.stringify({ action: a.action, args_hash: a.args_hash }), Date.now());
+      appendEvent(db, { shopId, orderId: a.order_id, type: `approval.${status}`, actor: "seller", data: { approval: a.id, action: a.action } });
+      enqueue(db, { shopId, key: `chat:${shopId}:c1`, kind: "approval_decided", payload: { approvalId: a.id }, dedupe: `approval:${a.id}` });
+      return { status };
+    }) },
+    "GET /api/audit": { role: "seller", run: ({ shopId }) => verifyChain(db, shopId) },
+
+    // Controls for the simulated outside world.
+    "POST /api/demo/transfer": { role: "customer", run: ({ shopId, body }) => {
+      limit(`pay:${shopId}`, 40, 10 * 60_000);
+      need(!cfg.paystackKey, 409, "This shop takes real test payments through Paystack. Use the link in the chat.");
+      const amount = Math.round(Number(body.amount));
+      need(Number.isSafeInteger(amount) && amount > 0 && amount <= 1_000_000_000, 400, "Enter an amount above zero.");
+      const account = String(body.account ?? "");
+      need(shopOfAccount(db, account) === shopId, 400, "There is no such account.");
+      return { id: world.transfer(account, amount, String(body.sender ?? "").trim().slice(0, 60) || "Ada Obi") };
+    } },
+    "POST /api/demo/forge": { role: "customer", run: async ({ shopId }) => {
+      const o = latestOrder(db, shopId, "c1");
+      need(o?.pay_account, 409, "Place an order first, so there is a payment to fake.");
+      const r = await fetch(`${cfg.baseUrl}/webhooks/bank`, { method: "POST", headers: { "x-world-signature": "0".repeat(128) }, body: JSON.stringify({ id: "trf_forged", account: o!.pay_account }) });
+      return { httpStatus: r.status };
+    } },
+    "POST /api/demo/deliver": { role: "seller", run: ({ shopId }) => {
+      const o = latestOrder(db, shopId, "c1");
+      need(o?.tracking && world.deliver(o.tracking), 409, "There is no parcel on the way right now.");
+      return { ok: true };
+    } },
+    "POST /api/demo/crash": { role: "seller", run: ({ shopId, body }) => {
+      limit(`crash:${shopId}`, 10, 10 * 60_000);
+      if (body.when === "booking") { db.run("INSERT INTO failpoints VALUES (?,'after_courier_call') ON CONFLICT DO NOTHING", shopId); return { armed: true }; }
+      supervisor?.kill();
+      return { killed: true };
+    } },
+  };
+
+  async function handle(req: IncomingMessage, res: ServerResponse) {
+    const url = new URL(req.url ?? "/", "http://x"), path = url.pathname;
+    const send = (code: number, data: unknown) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(data)); };
+    const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress).split(",")[0]!.trim();
+
+    const file = req.method === "GET" ? FILES[path] : undefined;
+    if (file) return void res.writeHead(200, { "content-type": file[1], "cache-control": "no-cache" }).end(readFileSync(new URL(file[0], WEB)));
+    if (path === "/health") return send(200, { ok: true, worker: supervisor?.alive ?? null, restarts: supervisor?.restarts ?? 0 });
+    if (path === "/api/meta") return send(200, { model: cfg.llm?.model ?? null, bank: bank.name, simulated: !cfg.paystackKey });
+
+    const raw = await readBody(req);
+    if (path.startsWith("/world/")) return world.handle(req, res, url, json(raw));
+    if (req.method === "POST" && path === "/webhooks/bank") {
+      const hint = bank.readWebhook(raw, req.headers);
+      if (!hint) {
+        // Unsigned: refuse it. Log it for the shop it was aimed at, without trusting a word of it.
+        let shop: string | null = null;
+        try { shop = shopOfAccount(db, String(JSON.parse(raw.toString()).account)); } catch { /* not JSON */ }
+        if (shop) appendEvent(db, { shopId: shop, type: "webhook.rejected", actor: "gate", data: { reason: "The signature is not the bank's." } });
+        return send(401, { error: "bad signature" });
+      }
+      const shopId = shopOfAccount(db, hint.account);
+      if (shopId) enqueue(db, { shopId, key: `credit:${hint.externalId}`, kind: "credit", payload: hint });
+      return send(200, { ok: true });
+    }
+    if (req.method === "POST" && path === "/webhooks/courier") {
+      if (!signatureOk(cfg.webhookSecret, raw, req.headers["x-world-signature"])) return send(401, { error: "bad signature" });
+      const id = String(json(raw).id), o = db.get<{ shop_id: string }>("SELECT shop_id FROM orders WHERE tracking=?", id);
+      if (o) enqueue(db, { shopId: o.shop_id, key: `delivery:${id}`, kind: "delivery", payload: { id } });
+      return send(200, { ok: true });
+    }
+    if (req.method === "POST" && path === "/api/session") {
+      limit(`session:${ip}`, 30, 60 * 60_000);
+      const s = createShop(db);
+      return send(200, { shop: s.name, customerToken: s.customerToken, sellerToken: s.sellerToken });
+    }
+    if (path === "/api/stream") {
+      const { shopId, role } = auth(req);
+      need(role === "seller", 403, "Only the seller can watch the activity log.");
+      res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", "x-accel-buffering": "no" }).write(": hi\n\n");
+      const s = { shopId, res, seen: 0 };
+      streams.add(s); res.on("close", () => streams.delete(s));
+      return;
+    }
+    const m = path.match(/^(\/api\/approvals)\/(\d+)$/);
+    const route = routes[`${req.method} ${m ? `${m[1]}/:id` : path}`];
+    if (!route) return send(404, { error: "Not found." });
+    const who = auth(req);
+    need(route.role === "any" || route.role === who.role, 403, `Only the ${route.role} can do that.`);
+    send(200, await route.run({ ...who, body: json(raw), url, param: m?.[2] ?? "" }));
+  }
+
+  const server = createServer((req, res) => {
+    res.setHeader("x-content-type-options", "nosniff");
+    res.setHeader("referrer-policy", "no-referrer");
+    res.setHeader("content-security-policy", "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; frame-ancestors 'self'");
+    handle(req, res).catch((e) => {
+      const status = e instanceof HttpError ? e.status : 500;
+      if (status === 500) console.error(e);
+      if (!res.headersSent) res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: status === 500 ? "Something broke on our side. Try again." : e.message }));
+    });
+  });
+  // The worker writes from another process, so watch the log for new rows and nudge open pages.
+  const pump = setInterval(() => {
+    for (const s of streams) {
+      const id = db.get<{ m: number | null }>("SELECT MAX(id) m FROM events WHERE shop_id=?", s.shopId)?.m ?? 0;
+      if (id !== s.seen) { s.seen = id; s.res.write(`data: ${id}\n\n`); }
+    }
+  }, 200);
+  await new Promise<void>((ok) => server.listen(cfg.port, ok));
+  if (cfg.port === 0) { cfg.port = (server.address() as { port: number }).port; cfg.baseUrl = `http://127.0.0.1:${cfg.port}`; }
+
+  if (opt.worker !== false) {
+    supervisor = new Supervisor(db, { ...process.env, PORT: String(cfg.port), DATA_DIR: cfg.dataDir, INTERNAL_BASE_URL: cfg.baseUrl, RECONCILE_EVERY_MS: String(cfg.reconcileEveryMs), LATE_RECONCILE_EVERY_MS: String(cfg.lateReconcileEveryMs), PAYMENT_WINDOW_MS: String(cfg.paymentWindowMs) });
+    supervisor.start();
+  }
+  return { cfg, db, world, supervisor, async close() {
+    clearInterval(pump); supervisor?.stop(); for (const s of streams) s.res.end();
+    server.closeAllConnections(); await new Promise((r) => server.close(r));
+  } };
+}
+
+if (import.meta.main ?? process.argv[1] === new URL(import.meta.url).pathname) {
+  const s = await startServer();
+  console.log(`Confam is running on http://localhost:${s.cfg.port} (${s.cfg.llm ? `model: ${s.cfg.llm.model}` : "no model key set, using rules"}; payments: ${provider(s.cfg).name})`);
+  for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => void s.close().then(() => process.exit(0)));
+}
