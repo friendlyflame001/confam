@@ -1,3 +1,4 @@
+import { HostileBrain } from "../agents/hostile.ts";
 import { AGENTS } from "../agents/definitions.ts";
 import type { ToolName, Turn } from "../agents/brain.ts";
 import { HANDOFF } from "../agents/llm.ts";
@@ -10,10 +11,14 @@ import { recordCredit, settle } from "./settle.ts";
 import type { JobContext } from "./worker.ts";
 
 const MAX_ROUNDS = 6;
+const HIJACKED = new HostileBrain();
 
 /** One customer message, from routing to reply. Every model answer and action is journalled. */
 export async function handleChat(ctx: JobContext) {
-  const { db, brain, gate } = ctx.deps, shopId = ctx.job.shop_id;
+  const { db, gate } = ctx.deps, shopId = ctx.job.shop_id;
+  // The demo can hand a shop's agents to an attacker. Nothing else changes: same tools, same gate.
+  const hijacked = ctx.tx("hijacked", () => !!db.get<{ h: number }>("SELECT hijacked h FROM shops WHERE id=?", shopId)?.h);
+  const brain = hijacked ? HIJACKED : ctx.deps.brain;
   const { customerId, messageId } = ctx.job.payload as { customerId: string; messageId: number };
   const history = messages(db, shopId, customerId, 14).filter((m) => m.id <= messageId || m.role === "shop");
   const last = history.find((m) => m.id === messageId)!;

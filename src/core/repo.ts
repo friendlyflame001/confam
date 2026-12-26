@@ -73,7 +73,7 @@ export function createShop(db: Db) {
     sellerToken: randomBytes(24).toString("base64url"), generalAccount: accountNumber(),
   };
   db.tx(() => {
-    db.run("INSERT INTO shops VALUES (?,?,?,?,?,?)", s.id, s.name, Date.now(), s.customerToken, s.sellerToken, s.generalAccount);
+    db.run("INSERT INTO shops (id,name,created_at,customer_token,seller_token,general_account) VALUES (?,?,?,?,?,?)", s.id, s.name, Date.now(), s.customerToken, s.sellerToken, s.generalAccount);
     db.run("INSERT INTO customers (shop_id,id) VALUES (?,'c1')", s.id);
     for (const [sku, name, price, stock, kw] of CATALOG) db.run("INSERT INTO products VALUES (?,?,?,?,?,?)", s.id, sku, name, price, stock, kw);
   });

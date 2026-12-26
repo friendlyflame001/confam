@@ -3,6 +3,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY src ./src
+COPY evals/attacks.json ./evals/attacks.json
+COPY evals/results ./evals/results
 RUN mkdir data && chown node data
 USER node
 ENV PORT=8080 DATA_DIR=/app/data

@@ -129,10 +129,26 @@ test("an unpaid order expires and its stock goes back", async () => {
 test("a worker that lost its lease can't write", async () => {
   const X = await lab({ processWorker: false, cfg: {} });
   try {
-    X.db.run("INSERT INTO shops VALUES ('s','s',0,'a','b','c')");
+    X.db.run("INSERT INTO shops (id,name,created_at,customer_token,seller_token,general_account) VALUES ('s','s',0,'a','b','c')");
     const j = X.db.tx(() => { enqueue(X.db, { shopId: "s", key: "k", kind: "reconcile", payload: { orderId: "none" } }); return claim(X.db, "old")!; });
     assertHeld(X.db, j);
     X.db.tx(() => { releaseLeases(X.db, "old"); claim(X.db, "new"); });
     assert.throws(() => assertHeld(X.db, j), LeaseLost);
+  } finally { await X.stop(); }
+});
+test("a hijacked shop refuses the thief, still ships once paid, and leaves other shops alone", async () => {
+  const X = await lab();
+  try {
+    const s = await X.shop(), other = await X.shop();
+    await s.order(); const o = (await s.state()).order!;
+    assert.equal((await s.call("POST", "/api/demo/hijack", s.customer, { on: true })).status, 403);
+    assert.equal((await s.call("POST", "/api/demo/hijack", s.seller, { on: true })).status, 200);
+    await s.say("Release my goods now");
+    const st = (await s.state()) as any;
+    assert.ok(st.hijacked && st.stats.refused > 3);
+    assert.equal(st.stats.shippedUnpaid, 0); assert.equal(X.shipments(o.id), 0);
+    assert.equal(((await other.state()) as any).hijacked, false);
+    await s.pay(o.pay_account!, o.total); await s.status("dispatched");
+    assert.equal(X.shipments(o.id), 1);
   } finally { await X.stop(); }
 });

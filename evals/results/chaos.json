@@ -1,5 +1,5 @@
 {
-  "ranAt": "2026-12-26T17:57:13.299Z",
+  "ranAt": "2026-12-26T18:18:20.908Z",
   "node": "v22.24.0",
   "orders": 300,
   "faults": {
@@ -8,16 +8,16 @@
     "duplicateWebhook": 0.3,
     "loseWebhook": 0.2
   },
-  "workerKills": 16,
-  "jobsRetried": 919,
-  "jobsResumed": 916,
+  "workerKills": 15,
+  "jobsRetried": 1120,
+  "jobsResumed": 1124,
   "shippedExactlyOnce": 300,
   "refundsChecked": 150,
   "payToDispatchMs": {
-    "p50": 266,
-    "p95": 4155,
-    "max": 6473
+    "p50": 344,
+    "p95": 1813,
+    "max": 3648
   },
-  "seconds": 28,
+  "seconds": 25,
   "problems": []
 }

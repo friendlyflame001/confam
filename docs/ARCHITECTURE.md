@@ -37,6 +37,12 @@ Two processes share one SQLite database: the **server** (HTTP, supervisor) and t
 - **Memory:** agents see a fresh snapshot of the records on every round, plus recent messages. They never rely on their own recollection of an order's state.
 - **Money path:** matching a payment and releasing the goods uses no model, so it keeps working at the same speed when every model is down.
 
+## Why a better model is not the point
+
+Most agent safety asks the model to behave, so it is only as good as the model on its worst day. Here the model is treated as untrusted input. The demo's **Hijack the AI** switch replaces every agent in one shop with `src/agents/hostile.ts`, which tries every tool it can. It gets the same tools and the same gate as the normal agents. A stronger model makes the conversation better; it does not change what can be released.
+
+`evals/fuzz.ts` checks the gate from the outside: it plays long random sequences of actions, payments and approvals, and compares every permit with a separate, simpler set of books. It is also run against policies with planted bugs, to show that it notices them.
+
 ## What happens when things fail
 
 | Failure | Response |
@@ -46,6 +52,7 @@ Two processes share one SQLite database: the **server** (HTTP, supervisor) and t
 | Killed after calling the courier, before saving | The call repeats with the same key and the courier returns the same booking. |
 | Worker freezes and wakes up later | Its lease has a fencing number, so its writes are refused. |
 | Webhook lost, repeated or forged | Lost: a regular check asks the bank. Repeated: the transfer is already on record. Forged: refused, and logged. |
+| Many calls failing at once | Routine sweeps may use at most half of the worker's slots, so customers' work is not crowded out. |
 | Bank or courier down for hours | Jobs that touch money or goods retry until they succeed. The log flags them after ten attempts. |
 | Short, extra, late, duplicate or unlabelled payment | Waits for the balance, asks the seller about a refund, or asks the seller whose it is. |
 

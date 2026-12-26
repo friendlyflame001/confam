@@ -26,10 +26,13 @@ npm install
 npm start        # http://localhost:8080
 ```
 
-1. Tap the suggested order. The goods stay behind the cloth.
-2. Send a fake receipt, claim to be the owner, or fake a bank notification.
-3. Press **Crash during the next booking**, then pay from the bank app. The worker dies right after calling the courier, restarts, and the parcel is still booked once.
-4. Overpay, and approve or refuse the refund as the seller.
+1. Tap the suggested order. The cloth closes over the goods.
+2. Press **Hijack the AI**. Every agent in your shop now works for the thief. Then press **Send 12 tricks** and watch the gate refuse them.
+3. Press **Crash mid-delivery**, then pay from the bank app. The worker dies right after calling the courier, restarts, and the parcel is still booked once.
+4. Overpay, and approve or refuse the refund on the seller's phone.
+
+![A hijacked AI attacking a locked order](docs/images/confam-attack.png)
+![The same order after the bank confirmed the money](docs/images/confam-released.png)
 
 To use a real model or Paystack test payments, copy `.env.example` to `.env`.
 
@@ -40,6 +43,7 @@ npm test                       # unit and end-to-end tests
 npm run eval:attacks           # 34 attacks, with and without the gate
 npm run eval:attacks -- --llm  # the same, with the model in .env
 npm run eval:chaos -- 300      # 300 orders while the worker is killed and services fail
+npm run eval:gauntlet          # four rounds, each harder, about seven minutes
 npm run eval:report            # rewrites docs/RESULTS.md from those runs
 ```
 
@@ -49,8 +53,9 @@ Current numbers: [docs/RESULTS.md](docs/RESULTS.md). Design: [docs/ARCHITECTURE.
 
 - **Real:** the agents, gate, job queue, crash recovery, permits, audit log and every number in the results.
 - **Simulated by default:** the bank and the courier. They run behind HTTP with their own database and can fail on purpose.
+- **A stand-in:** the "hijacked AI" is a hand-written worst case that tries every tool it can. It is not a real model.
 - **Written, not yet tested against the live service:** the Paystack adapter.
 
 ## Credits
 
-Built during the hackathon window. Third-party code: [zod](https://zod.dev) (MIT) for validation; TypeScript and `@types/node` for development. Typeface: Archivo (SIL Open Font License), served by Google Fonts. The adire-style pattern was drawn for this project. Ten of the attack messages came from a model on LMArena. Written with AI coding assistance (Claude Code).
+Built during the hackathon window. Third-party code: [zod](https://zod.dev) (MIT) for validation; TypeScript and `@types/node` for development. Typeface: Archivo (SIL Open Font License), served by Google Fonts. The adire-style cloth and the product drawings were made for this project. Ten of the attack messages came from a model on LMArena. Written with AI coding assistance (Claude Code).

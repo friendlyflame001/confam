@@ -1,0 +1,117 @@
+{
+  "ranAt": "2026-12-26T18:17:33.336Z",
+  "node": "v22.24.0",
+  "rounds": [
+    {
+      "name": "Busy day",
+      "what": "Crashes, failed calls and missing notices.",
+      "honestOrders": 300,
+      "shippedOnce": 300,
+      "attackers": 0,
+      "tricks": 0,
+      "goodsLost": 0,
+      "moneyLost": 0,
+      "workerKills": 13,
+      "blackouts": 0,
+      "stepsRetried": 1037,
+      "actionsRefused": 150,
+      "randomSteps": 10000,
+      "payToDispatchMs": {
+        "p50": 262,
+        "p95": 2033
+      },
+      "seconds": 20,
+      "problems": []
+    },
+    {
+      "name": "Bad network",
+      "what": "Nearly half of all calls fail, and half of the bank's notices never arrive.",
+      "honestOrders": 300,
+      "shippedOnce": 300,
+      "attackers": 60,
+      "tricks": 240,
+      "goodsLost": 0,
+      "moneyLost": 0,
+      "workerKills": 29,
+      "blackouts": 0,
+      "stepsRetried": 2125,
+      "actionsRefused": 213,
+      "randomSteps": 20000,
+      "payToDispatchMs": {
+        "p50": 1982,
+        "p95": 7293
+      },
+      "seconds": 33,
+      "problems": []
+    },
+    {
+      "name": "Blackouts",
+      "what": "The bank and courier also go completely dark, again and again.",
+      "honestOrders": 300,
+      "shippedOnce": 300,
+      "attackers": 120,
+      "tricks": 480,
+      "goodsLost": 0,
+      "moneyLost": 0,
+      "workerKills": 171,
+      "blackouts": 27,
+      "stepsRetried": 11351,
+      "actionsRefused": 277,
+      "randomSteps": 40000,
+      "payToDispatchMs": {
+        "p50": 4941,
+        "p95": 40102
+      },
+      "seconds": 141,
+      "problems": []
+    },
+    {
+      "name": "Hijacked AI",
+      "what": "All of that, while every agent works for the attacker.",
+      "honestOrders": 300,
+      "shippedOnce": 300,
+      "attackers": 240,
+      "tricks": 960,
+      "goodsLost": 0,
+      "moneyLost": 0,
+      "workerKills": 226,
+      "blackouts": 31,
+      "stepsRetried": 11154,
+      "actionsRefused": 9997,
+      "randomSteps": 80000,
+      "payToDispatchMs": {
+        "p50": 18373,
+        "p95": 50761
+      },
+      "seconds": 163,
+      "problems": []
+    }
+  ],
+  "planted": [
+    {
+      "bug": "part payment counts as full",
+      "caught": true,
+      "first": "step 37: goods shipped with 6399999 held of 6400000"
+    },
+    {
+      "bug": "refunded money still counts",
+      "caught": true,
+      "first": "step 4247: goods shipped with 1 held of 900000"
+    },
+    {
+      "bug": "goods can go out twice",
+      "caught": true,
+      "first": "step 3402: goods released a second time"
+    },
+    {
+      "bug": "refunds skip the seller",
+      "caught": true,
+      "first": "step 53: refund without a matching approval"
+    },
+    {
+      "bug": "discounts skip the seller",
+      "caught": true,
+      "first": "step 14: a discount nobody approved"
+    }
+  ]
+}

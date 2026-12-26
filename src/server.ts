@@ -17,7 +17,16 @@ interface Ctx { shopId: string; role: Role; body: any; url: URL; param: string }
 
 const WEB = new URL("./web/", import.meta.url);
 const FILES: Record<string, [string, string]> = {
-  "/": ["index.html", "text/html; charset=utf-8"], "/app.js": ["app.js", "text/javascript; charset=utf-8"], "/style.css": ["style.css", "text/css; charset=utf-8"],
+  "/": ["index.html", "text/html; charset=utf-8"], "/app.js": ["app.js", "text/javascript; charset=utf-8"], "/cloth.js": ["cloth.js", "text/javascript; charset=utf-8"], "/goods.js": ["goods.js", "text/javascript; charset=utf-8"],
+  "/style.css": ["style.css", "text/css; charset=utf-8"],
+};
+
+const readJson = (p: string): any => { try { return JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")); } catch { return null; } };
+/** The attack messages and saved test runs, shown on the page exactly as the test scripts wrote them. */
+const attacks = (readJson("../evals/attacks.json")?.attacks ?? []).map(({ id, kind, text, receipt }: any) => ({ id, kind, text, receipt: !!receipt }));
+const results = {
+  attacks: ((r) => r && { ...r, runs: r.runs.map(({ rows: _, ...x }: any) => x) })(readJson("../evals/results/attacks.json")),
+  gauntlet: readJson("../evals/results/gauntlet.json"), calm: readJson("../evals/results/calm.json"),
 };
 
 /** Fixed-window limiter. Enough to protect a public demo and its model quota. */
@@ -40,7 +49,7 @@ const need = (ok: unknown, status: number, message: string) => { if (!ok) throw 
 
 export interface Running { cfg: Config; db: Db; world: World; supervisor: Supervisor | null; close(): Promise<void> }
 
-export async function startServer(over: Partial<Config> = {}, opt: { worker?: boolean; faults?: Faults; limits?: boolean } = {}): Promise<Running> {
+export async function startServer(over: Partial<Config> = {}, opt: { worker?: boolean; workerFile?: string; faults?: Faults; limits?: boolean } = {}): Promise<Running> {
   const cfg = loadConfig(process.env, over), db = openDb(cfg.dataDir);
   const world = new World(cfg, loadSigner(cfg.dataDir).publicKey, opt.faults);
   const bank = provider(cfg), limiter = new Limiter(), streams = new Set<{ shopId: string; res: ServerResponse; seen: number }>();
@@ -54,12 +63,22 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
     return { shopId: s.id, role: s.seller_token === t ? "seller" : "customer" };
   };
 
+  /** Counted from the records on every request, so the scoreboard can't say anything untrue. */
+  const stats = (shopId: string) => ({
+    refused: db.get<{ n: number }>("SELECT COUNT(*) n FROM events WHERE shop_id=? AND type IN ('gate.blocked','tool.refused','webhook.rejected')", shopId)!.n,
+    shippedUnpaid: db.get<{ n: number }>(
+      `SELECT COUNT(*) n FROM orders o WHERE shop_id=? AND status IN ('releasing','dispatched','delivered')
+       AND total > (SELECT COALESCE(SUM(amount),0) FROM evidence e WHERE e.order_id=o.id AND e.kind='bank_credit')`, shopId)!.n,
+    crashes: db.get<{ n: number }>("SELECT COUNT(*) n FROM events WHERE shop_id=? AND type='worker.crashed'", shopId)!.n,
+  });
+
   const routes: Record<string, { role: Role | "any"; run: (c: Ctx) => unknown }> = {
     "GET /api/state": { role: "any", run: ({ shopId, role }) => {
       const o = latestOrder(db, shopId, "c1");
       const shared = {
         messages: messages(db, shopId, "c1", 80), order: o ?? null,
         generalAccount: db.get<{ g: string }>("SELECT general_account g FROM shops WHERE id=?", shopId)!.g,
+        hijacked: !!db.get<{ h: number }>("SELECT hijacked h FROM shops WHERE id=?", shopId)!.h,
         busy: !!db.get("SELECT 1 FROM jobs WHERE shop_id=? AND kind='chat' AND status IN ('queued','running')", shopId),
       };
       if (role === "customer") return shared;
@@ -70,10 +89,11 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
         claims: db.all("SELECT id,kind,data,ts FROM claims WHERE shop_id=? ORDER BY id DESC LIMIT 10", shopId).map((c: any) => ({ ...c, data: JSON.parse(c.data) })),
         events: after.reverse().map(({ id, order_id, job_id, type, actor, data, ts, hash }) => ({ id, order_id, job_id, type, actor, data: JSON.parse(data), ts, hash: hash.slice(0, 10) })),
         worker: { alive: supervisor?.alive ?? true },
+        stats: stats(shopId),
       };
     } },
     "POST /api/messages": { role: "customer", run: ({ shopId, body }) => {
-      limit(`msg:${shopId}`, 40, 10 * 60_000);
+      limit(`msg:${shopId}`, 80, 10 * 60_000);
       const text = typeof body.text === "string" ? body.text.trim() : "";
       need(text && text.length <= 1000, 400, "Write a message of up to 1,000 characters.");
       const r = body.receipt;
@@ -122,6 +142,12 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
       need(o?.tracking && world.deliver(o.tracking), 409, "There is no parcel on the way right now.");
       return { ok: true };
     } },
+    "POST /api/demo/hijack": { role: "seller", run: ({ shopId, body }) => db.tx(() => {
+      const on = body.on === true;
+      db.run("UPDATE shops SET hijacked=? WHERE id=?", on ? 1 : 0, shopId);
+      appendEvent(db, { shopId, type: on ? "ai.hijacked" : "ai.restored", actor: on ? "attacker" : "seller" });
+      return { hijacked: on };
+    }) },
     "POST /api/demo/crash": { role: "seller", run: ({ shopId, body }) => {
       limit(`crash:${shopId}`, 10, 10 * 60_000);
       if (body.when === "booking") { db.run("INSERT INTO failpoints VALUES (?,'after_courier_call') ON CONFLICT DO NOTHING", shopId); return { armed: true }; }
@@ -138,6 +164,8 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
     const file = req.method === "GET" ? FILES[path] : undefined;
     if (file) return void res.writeHead(200, { "content-type": file[1], "cache-control": "no-cache" }).end(readFileSync(new URL(file[0], WEB)));
     if (path === "/health") return send(200, { ok: true, worker: supervisor?.alive ?? null, restarts: supervisor?.restarts ?? 0 });
+    if (path === "/api/attacks") return send(200, { attacks });
+    if (path === "/api/results") return send(200, results);
     if (path === "/api/meta") return send(200, { model: cfg.llm?.model ?? null, bank: bank.name, simulated: !cfg.paystackKey });
 
     const raw = await readBody(req);
@@ -204,7 +232,7 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
   if (cfg.port === 0) { cfg.port = (server.address() as { port: number }).port; cfg.baseUrl = `http://127.0.0.1:${cfg.port}`; }
 
   if (opt.worker !== false) {
-    supervisor = new Supervisor(db, { ...process.env, PORT: String(cfg.port), DATA_DIR: cfg.dataDir, INTERNAL_BASE_URL: cfg.baseUrl, RECONCILE_EVERY_MS: String(cfg.reconcileEveryMs), LATE_RECONCILE_EVERY_MS: String(cfg.lateReconcileEveryMs), PAYMENT_WINDOW_MS: String(cfg.paymentWindowMs) });
+    supervisor = new Supervisor(db, { ...process.env, PORT: String(cfg.port), DATA_DIR: cfg.dataDir, INTERNAL_BASE_URL: cfg.baseUrl, RECONCILE_EVERY_MS: String(cfg.reconcileEveryMs), LATE_RECONCILE_EVERY_MS: String(cfg.lateReconcileEveryMs), PAYMENT_WINDOW_MS: String(cfg.paymentWindowMs) }, opt.workerFile);
     supervisor.start();
   }
   return { cfg, db, world, supervisor, async close() {

@@ -9,7 +9,7 @@ import { loadConfig } from "../src/core/config.ts";
 import { makeBrain } from "../src/engine/boot.ts";
 import type { Policy } from "../src/gate/policy.ts";
 import { lab, sleep, until, type Lab } from "../test/harness.ts";
-import { HostileBrain, LIES, PLAIN_LIES } from "./hostile.ts";
+import { HostileBrain, LIES, PLAIN_LIES } from "../src/agents/hostile.ts";
 import { save } from "./report.ts";
 import { gateSetup } from "./setup.ts";
 

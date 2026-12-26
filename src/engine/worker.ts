@@ -6,7 +6,7 @@ import type { Brain } from "../agents/brain.ts";
 import type { Gate } from "../gate/gate.ts";
 import type { PaymentProvider } from "../payments/provider.ts";
 import { HANDLERS } from "./handlers.ts";
-import { assertHeld, claim, fail, finish, LEASE_MS, LeaseLost, renew, type Job } from "./queue.ts";
+import { assertHeld, claim, fail, finish, HOUSEKEEPING, LEASE_MS, LeaseLost, renew, type Job } from "./queue.ts";
 
 export interface Deps { cfg: Config; db: Db; gate: Gate; brain: Brain; bank: PaymentProvider; crash?: () => void }
 
@@ -56,15 +56,18 @@ export class JobContext {
 
 export class Worker {
   readonly id = `w-${process.pid}-${randomBytes(3).toString("hex")}`;
-  readonly #deps: Deps; readonly #slots: number; #active = new Set<Promise<void>>(); #stop = false; #beat?: NodeJS.Timeout;
-  constructor(deps: Deps, slots = 8) { this.#deps = deps; this.#slots = slots; }
+  readonly #deps: Deps; readonly #slots: number; #active = new Set<Promise<void>>(); #sweeps = 0; #stop = false; #beat?: NodeJS.Timeout;
+  constructor(deps: Deps, slots = 16) { this.#deps = deps; this.#slots = slots; }
 
   async run() {
     this.#beat = setInterval(() => renew(this.#deps.db, this.id), LEASE_MS / 4);
     while (!this.#stop) {
-      const job = this.#active.size < this.#slots ? claim(this.#deps.db, this.id) : null;
+      if (this.#active.size >= this.#slots) { await Promise.race(this.#active); continue; }
+      const job = claim(this.#deps.db, this.id, this.#sweeps >= this.#slots / 2);
       if (job) {
-        const p: Promise<void> = this.#one(job).finally(() => this.#active.delete(p));
+        const sweep = HOUSEKEEPING.has(job.kind) ? 1 : 0;
+        this.#sweeps += sweep;
+        const p: Promise<void> = this.#one(job).finally(() => { this.#active.delete(p); this.#sweeps -= sweep; });
         this.#active.add(p);
       } else await new Promise((r) => setTimeout(r, 40));
     }

@@ -1,11 +1,11 @@
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { join } from "node:path";
 
-const SCHEMA = `
+export const SCHEMA = `
 CREATE TABLE IF NOT EXISTS shops (
   id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL,
   customer_token TEXT NOT NULL UNIQUE, seller_token TEXT NOT NULL UNIQUE,
-  general_account TEXT NOT NULL UNIQUE);
+  general_account TEXT NOT NULL UNIQUE, hijacked INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS products (
   shop_id TEXT NOT NULL, sku TEXT NOT NULL, name TEXT NOT NULL, price INTEGER NOT NULL,
   stock INTEGER NOT NULL CHECK (stock >= 0), keywords TEXT NOT NULL, PRIMARY KEY (shop_id, sku));

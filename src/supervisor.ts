@@ -6,13 +6,13 @@ import { releaseLeases } from "./engine/queue.ts";
 
 /** Keeps one worker process alive. When it dies, its unfinished jobs go straight back to the queue. */
 export class Supervisor {
-  readonly #db: Db; readonly #env: NodeJS.ProcessEnv;
+  readonly #db: Db; readonly #env: NodeJS.ProcessEnv; readonly #file: string;
   #child: ChildProcess | null = null; #workerId = ""; #stopping = false; #quick = 0;
   restarts = 0;
-  constructor(db: Db, env: NodeJS.ProcessEnv) { this.#db = db; this.#env = env; }
+  constructor(db: Db, env: NodeJS.ProcessEnv, file = fileURLToPath(new URL("./worker-main.ts", import.meta.url))) { this.#db = db; this.#env = env; this.#file = file; }
 
   start() {
-    const child = fork(fileURLToPath(new URL("./worker-main.ts", import.meta.url)), [], { env: this.#env, execArgv: ["--disable-warning=ExperimentalWarning"] });
+    const child = fork(this.#file, [], { env: this.#env, execArgv: ["--disable-warning=ExperimentalWarning"] });
     let ready = false;
     this.#child = child;
     child.on("message", (m: { workerId?: string }) => { if (m.workerId) { this.#workerId = m.workerId; ready = true; } });

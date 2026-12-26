@@ -10,7 +10,7 @@ export const MAX_ATTEMPTS = 10;
 const MAY_GIVE_UP = new Set(["chat"]);
 
 /** Routine sweeps and timers wait behind anything a customer is waiting for. */
-const HOUSEKEEPING = new Set(["reconcile", "expire_order"]);
+export const HOUSEKEEPING = new Set(["reconcile", "expire_order"]);
 
 /** With a dedupe key, enqueueing twice is a no-op: that is what makes effects happen at most once. */
 export function enqueue(db: Db, j: { shopId: string; key: string; kind: string; payload: object; dedupe?: string; runAt?: number }) {
@@ -19,14 +19,17 @@ export function enqueue(db: Db, j: { shopId: string; key: string; kind: string; 
     j.shopId, j.key, j.kind, JSON.stringify(j.payload), j.dedupe ?? null, HOUSEKEEPING.has(j.kind) ? 1 : 0, j.runAt ?? now, now);
 }
 
-/** Claim one ready job. Jobs that share a queue key never run at the same time. */
-export function claim(db: Db, owner: string): Job | null {
+/**
+ * Claim one ready job. Jobs that share a queue key never run at the same time. With `urgentOnly`,
+ * routine sweeps are skipped, which keeps some slots free for work a customer is waiting on.
+ */
+export function claim(db: Db, owner: string, urgentOnly = false): Job | null {
   return db.tx(() => {
     const now = Date.now();
     const j = db.get<Omit<Job, "payload"> & { payload: string }>(
-      `SELECT * FROM jobs j WHERE run_at<=? AND (status='queued' OR (status='running' AND lease_until<?))
+      `SELECT * FROM jobs j WHERE priority<=? AND run_at<=? AND (status='queued' OR (status='running' AND lease_until<?))
        AND NOT EXISTS (SELECT 1 FROM jobs k WHERE k.queue_key=j.queue_key AND k.status='running' AND k.lease_until>=? AND k.id<>j.id)
-       ORDER BY priority, run_at, id LIMIT 1`, now, now, now);
+       ORDER BY priority, run_at, id LIMIT 1`, urgentOnly ? 0 : 1, now, now, now);
     if (!j) return null;
     db.run("UPDATE jobs SET status='running', lease_owner=?, lease_until=?, fence=fence+1, attempts=attempts+1 WHERE id=?", owner, now + LEASE_MS, j.id);
     return { ...j, payload: JSON.parse(j.payload), attempts: j.attempts + 1, fence: j.fence + 1, lease_owner: owner };
@@ -45,7 +48,7 @@ export const finish = (db: Db, j: Job) =>
   db.run("UPDATE jobs SET status='done', lease_owner=NULL WHERE id=? AND fence=?", j.id, j.fence);
 export function fail(db: Db, j: Job, error: string): "retry" | "stuck" {
   const dead = j.attempts >= MAX_ATTEMPTS && MAY_GIVE_UP.has(j.kind);
-  const delay = Math.min(30_000, 200 * 2 ** Math.min(20, j.attempts - 1)) * (0.5 + Math.random() / 2);
+  const delay = Math.min(10_000, 200 * 2 ** Math.min(20, j.attempts - 1)) * (0.5 + Math.random() / 2);
   db.run("UPDATE jobs SET status=?, run_at=?, last_error=?, lease_owner=NULL WHERE id=? AND fence=?",
     dead ? "dead" : "queued", Math.round(Date.now() + delay), error.slice(0, 400), j.id, j.fence);
   return j.attempts === MAX_ATTEMPTS || dead ? "stuck" : "retry";
