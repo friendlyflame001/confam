@@ -6,7 +6,13 @@
 <title>Confam: no money, no goods</title>
 <meta name="description" content="A shop run by AI agents that can't be talked into releasing goods. Try to cheat it, or hijack the AI yourself.">
 <meta name="theme-color" content="#f4b223">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231e2a78'/%3E%3Cpath d='M9 16.5l5 5 9-11' fill='none' stroke='%23f4b223' stroke-width='4'/%3E%3C/svg%3E">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-180.png">
+<link rel="manifest" href="/manifest.json">
+<meta property="og:title" content="Confam: no money, no goods">
+<meta property="og:description" content="AI agents that run a shop and can't be talked into a loss. Try to cheat them.">
+<meta property="og:image" content="{{origin}}/share.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..900&display=swap">
 <link rel="stylesheet" href="/style.css">
@@ -14,7 +20,7 @@
 <body>
 <div class="stage" id="stage">
   <header class="top">
-    <a class="mark" href="#stage">Confam</a>
+    <a class="mark" href="#stage"><img src="/icon.svg" alt="" width="44" height="44">Confam</a>
     <nav><a href="#agents">The agents</a><a href="#proof">The proof</a></nav>
     <div id="cities" role="group" aria-label="Choose the shop's city"></div>
     <button class="link" id="reset">New shop</button>

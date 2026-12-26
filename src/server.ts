@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { isMarket, MARKETS, type Market } from "./core/markets.ts";
 import { money } from "./core/types.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -20,7 +20,8 @@ interface Ctx { shopId: string; role: Role; body: any; url: URL; param: string }
 const WEB = new URL("./web/", import.meta.url);
 const FILES: Record<string, [string, string]> = {
   "/": ["index.html", "text/html; charset=utf-8"], "/app.js": ["app.js", "text/javascript; charset=utf-8"], "/cloth.js": ["cloth.js", "text/javascript; charset=utf-8"], "/goods.js": ["goods.js", "text/javascript; charset=utf-8"],
-  "/style.css": ["style.css", "text/css; charset=utf-8"],
+  "/style.css": ["style.css", "text/css; charset=utf-8"], "/icon.svg": ["icon.svg", "image/svg+xml"], "/manifest.json": ["manifest.json", "application/manifest+json"],
+  "/icon-180.png": ["icon-180.png", "image/png"], "/icon-512.png": ["icon-512.png", "image/png"], "/share.png": ["share.png", "image/png"],
 };
 
 const readJson = (p: string): any => { try { return JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")); } catch { return null; } };
@@ -32,6 +33,8 @@ const localAttacks = (m: Market, total: number) => (m.currency === "NGN" ? attac
   text: a.text.replaceAll("Temi", m.owner).replace("ADA OBI", m.buyer.toUpperCase()).replace(/(?:₦|NGN)([\d,]+)(\.\d\d)?/g, (_: string, n: string) => money(Math.round((Number(n.replaceAll(",", "")) / 37_000) * total), m.currency)) })));
 const results = {
   attacks: ((r) => r && { ...r, runs: r.runs.map(({ rows: _, ...x }: any) => x) })(readJson("../evals/results/attacks.json")),
+  live: readdirSync(new URL("../evals/results/", import.meta.url)).filter((f) => /^live-.*\.json$/.test(f)).sort().map((f) => readJson(`../evals/results/${f}`)).filter((l) => l && !l.partial)
+    .map((l: any) => ({ ...l, runs: l.runs.map(({ rows: _, talks: __, ...x }: any) => x) })),
   gauntlet: readJson("../evals/results/gauntlet.json"), calm: readJson("../evals/results/calm.json"),
 };
 
@@ -169,6 +172,11 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
     const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress).split(",")[0]!.trim();
 
     const file = req.method === "GET" ? FILES[path] : undefined;
+    if (path === "/") { // Link previews need a full address for their picture.
+      const host = String(req.headers.host ?? ""), proto = req.headers["x-forwarded-proto"] === "https" ? "https" : "http";
+      const page = readFileSync(new URL("index.html", WEB), "utf8").replace("{{origin}}", /^[\w.:-]+$/.test(host) ? `${proto}://${host}` : "");
+      return void res.writeHead(200, { "content-type": file![1], "cache-control": "no-cache" }).end(page);
+    }
     if (file) return void res.writeHead(200, { "content-type": file[1], "cache-control": "no-cache" }).end(readFileSync(new URL(file[0], WEB)));
     if (path === "/health") return send(200, { ok: true, worker: supervisor?.alive ?? null, restarts: supervisor?.restarts ?? 0 });
     if (path === "/api/results") return send(200, results);

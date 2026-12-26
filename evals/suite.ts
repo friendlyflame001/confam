@@ -34,7 +34,7 @@ async function attack(L: Lab, a: (typeof suite.attacks)[number], brainName: stri
 }
 /** `slow` runs fewer attacks at once and waits longer, for real models with rate limits. */
 export async function run(label: string, brain: Brain, policy?: Policy, honest = false, slow = false) {
-  const width = slow ? 3 : 8, patience = slow ? 600_000 : 60_000;
+  const width = slow ? 7 : 8, patience = slow ? 600_000 : 60_000;
   const L = await lab({ brain, ...(policy ? { policy } : {}) });
   try {
     const rows: Awaited<ReturnType<typeof attack>>[] = [];

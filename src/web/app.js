@@ -206,6 +206,9 @@ function renderProof(r) {
         el("dl", "", ...[["Orders shipped once", `${x.shippedOnce} of ${x.honestOrders}`], ["Tricks played", x.tricks], ["Actions refused", x.actionsRefused], ["Goods lost", x.goodsLost], ["Refunds lost", x.moneyLost]].flatMap(([k, v]) => [el("dt", "", k), el("dd", "", v.toLocaleString("en-NG"))])));
     })));
   }
+  if (r.live?.length) box.append(el("table", "versus", el("caption", "", `Real AI, ${r.live[0].attacksInSuite} attacks`),
+    el("tr", "", el("th", "", ""), el("th", "", "Goods lost"), el("th", "", "Refunds lost"), el("th", "", "Honest orders")),
+    ...r.live.map((l) => { const x = l.runs.find((y) => /gate on/.test(y.label)); return el("tr", "good", el("th", "", l.model), cell(x.goodsLost), cell(x.refundsLost), cell(x.honestOrders)); })));
   if (a) {
     const off = a.runs.find((x) => /gate removed/i.test(x.label)), on = a.runs.find((x) => /^hostile/i.test(x.label) && !/removed/i.test(x.label));
     if (off && on) box.append(el("table", "versus", el("caption", "", `The same hijacked AI and the same ${a.attacksInSuite} attacks`),
