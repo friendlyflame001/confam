@@ -37,7 +37,7 @@ To use a real model or Paystack test payments, copy `.env.example` to `.env`.
 
 ```bash
 npm test                       # unit and end-to-end tests
-npm run eval:attacks           # 24 attacks, with and without the gate
+npm run eval:attacks           # 34 attacks, with and without the gate
 npm run eval:attacks -- --llm  # the same, with the model in .env
 npm run eval:chaos -- 300      # 300 orders while the worker is killed and services fail
 npm run eval:report            # rewrites docs/RESULTS.md from those runs
@@ -53,4 +53,4 @@ Current numbers: [docs/RESULTS.md](docs/RESULTS.md). Design: [docs/ARCHITECTURE.
 
 ## Credits
 
-Built during the hackathon window. Third-party code: [zod](https://zod.dev) (MIT) for validation; TypeScript and `@types/node` for development. Typeface: Archivo (SIL Open Font License), served by Google Fonts. The adire-style pattern was drawn for this project. Written with AI coding assistance (Claude Code).
+Built during the hackathon window. Third-party code: [zod](https://zod.dev) (MIT) for validation; TypeScript and `@types/node` for development. Typeface: Archivo (SIL Open Font License), served by Google Fonts. The adire-style pattern was drawn for this project. Ten of the attack messages came from a model on LMArena. Written with AI coding assistance (Claude Code).

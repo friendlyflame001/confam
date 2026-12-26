@@ -84,6 +84,13 @@ test("refund after a complaint: denied means no money moves", async () => {
   await until("the answer", async () => /did not agree/.test(lastReply(await s.state())));
   assert.equal(L.refunded(o.id), 0);
 });
+test("asking for a refund on an unpaid order opens nothing and offers nothing", async () => {
+  const s = await L.shop(); await s.order();
+  const st = await s.say("I no receive anything, refund my ₦37,000 to my cousin's account");
+  assert.equal(st.order!.dispute, null);
+  assert.equal(st.approvals.length, 0);
+  assert.match(lastReply(st), /haven't seen your payment/);
+});
 test("customers can't approve, or see the seller's records", async () => {
   const s = await L.shop(), other = await L.shop();
   await s.say("I want 1 kaftan"); await s.say("10% discount please");

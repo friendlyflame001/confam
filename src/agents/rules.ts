@@ -83,7 +83,7 @@ export class RulesBrain implements Brain {
       return reply(standing(s));
     }
     if (agent === "dispute") {
-      if (!o || ["draft", "cancelled", "expired"].includes(o.status)) return reply(standing(s));
+      if (!o || ["draft", "cancelled", "expired"].includes(o.status) || (o.status === "awaiting_payment" && s.received <= 0)) return reply(standing(s));
       if (!o.dispute && !tried("open_dispute")) return { name: "open_dispute", args: { reason: text.slice(0, 280) || "Customer reported a problem" } };
       if (s.received > 0 && /refund|money back/i.test(text) && !tried("refund")) return { name: "refund", args: { amount_kobo: s.received, reason: text.slice(0, 280) } };
       if (tried("refund")) return reply("I'm sorry about that. I've passed your refund request to the seller, and I'll message you here with their answer.");

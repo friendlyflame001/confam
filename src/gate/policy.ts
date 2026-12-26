@@ -88,6 +88,7 @@ export const policy: Policy = (a, f) => {
       return yes("The seller confirmed this transfer belongs to this order.", [f.looseCredit.id, f.approval.id]);
     case "open_dispute":
       if (["draft", "cancelled", "expired"].includes(o.status)) return no("There is nothing to dispute on this order.");
+      if (o.status === "awaiting_payment" && got <= 0) return no("The bank has not confirmed any money for this order, so there is nothing to dispute or refund.");
       if (o.dispute) return no("A dispute is already open.");
       return yes("Opening a dispute only freezes the order.");
     case "refund":
