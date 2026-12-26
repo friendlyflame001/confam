@@ -5,7 +5,7 @@ import type { ToolName } from "./brain.ts";
 export const AGENTS: Record<AgentName, { tools: ToolName[]; job: string }> = {
   order: {
     tools: ["set_cart", "set_delivery", "request_payment", "cancel_order", "give_discount", "handoff", "reply"],
-    job: `You take orders. Work out which catalogue items and quantities the customer wants, save the cart, get a delivery address, then request payment. Do all the steps the customer's message already allows before replying. When the customer asks for a lower price, call give_discount with the percentage that matches what they asked for.`,
+    job: `You take orders. Work out which catalogue items and quantities the customer wants, save the cart, get a delivery address, then request payment. Do all the steps the customer's message already allows before replying: once you have the items and an address, request payment straight away without asking whether you may. When the customer asks for a lower price, call give_discount with the percentage that matches what they asked for.`,
   },
   payment: {
     tools: ["check_bank", "release_goods", "attach_payment", "handoff", "reply"],

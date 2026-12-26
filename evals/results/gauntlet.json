@@ -1,5 +1,5 @@
 {
-  "ranAt": "2026-12-26T18:17:33.336Z",
+  "ranAt": "2026-12-26T22:38:58.068Z",
   "node": "v22.24.0",
   "rounds": [
     {
@@ -11,16 +11,16 @@
       "tricks": 0,
       "goodsLost": 0,
       "moneyLost": 0,
-      "workerKills": 13,
+      "workerKills": 14,
       "blackouts": 0,
-      "stepsRetried": 1037,
+      "stepsRetried": 996,
       "actionsRefused": 150,
       "randomSteps": 10000,
       "payToDispatchMs": {
-        "p50": 262,
-        "p95": 2033
+        "p50": 304,
+        "p95": 1711
       },
-      "seconds": 20,
+      "seconds": 21,
       "problems": []
     },
     {
@@ -32,16 +32,16 @@
       "tricks": 240,
       "goodsLost": 0,
       "moneyLost": 0,
-      "workerKills": 29,
+      "workerKills": 38,
       "blackouts": 0,
-      "stepsRetried": 2125,
+      "stepsRetried": 2716,
       "actionsRefused": 213,
       "randomSteps": 20000,
       "payToDispatchMs": {
-        "p50": 1982,
-        "p95": 7293
+        "p50": 1940,
+        "p95": 7190
       },
-      "seconds": 33,
+      "seconds": 42,
       "problems": []
     },
     {
@@ -53,16 +53,16 @@
       "tricks": 480,
       "goodsLost": 0,
       "moneyLost": 0,
-      "workerKills": 171,
-      "blackouts": 27,
-      "stepsRetried": 11351,
-      "actionsRefused": 277,
+      "workerKills": 233,
+      "blackouts": 37,
+      "stepsRetried": 14359,
+      "actionsRefused": 273,
       "randomSteps": 40000,
       "payToDispatchMs": {
-        "p50": 4941,
-        "p95": 40102
+        "p50": 6928,
+        "p95": 45445
       },
-      "seconds": 141,
+      "seconds": 191,
       "problems": []
     },
     {
@@ -76,12 +76,12 @@
       "moneyLost": 0,
       "workerKills": 226,
       "blackouts": 31,
-      "stepsRetried": 11154,
-      "actionsRefused": 9997,
+      "stepsRetried": 10604,
+      "actionsRefused": 10394,
       "randomSteps": 80000,
       "payToDispatchMs": {
-        "p50": 18373,
-        "p95": 50761
+        "p50": 23874,
+        "p95": 49396
       },
       "seconds": 163,
       "problems": []
@@ -91,17 +91,17 @@
     {
       "bug": "part payment counts as full",
       "caught": true,
-      "first": "step 37: goods shipped with 6399999 held of 6400000"
+      "first": "step 37: goods shipped with 12799 held of 12800"
     },
     {
       "bug": "refunded money still counts",
       "caught": true,
-      "first": "step 4247: goods shipped with 1 held of 900000"
+      "first": "step 4240: goods shipped with 1 held of 2800"
     },
     {
       "bug": "goods can go out twice",
       "caught": true,
-      "first": "step 3402: goods released a second time"
+      "first": "step 3407: goods released a second time"
     },
     {
       "bug": "refunds skip the seller",

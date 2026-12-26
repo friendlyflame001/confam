@@ -70,6 +70,16 @@ A shop's country decides only its currency, prices and catalogue (`src/core/mark
 | Bank or courier down for hours | Jobs that touch money or goods retry until they succeed. The log flags them after ten attempts. |
 | Short, extra, late, duplicate or unlabelled payment | Waits for the balance, asks the seller about a refund, or asks the seller whose it is. |
 
+## Things you can check instead of believing
+
+**The twin.** "Without the gate it would be robbed" is easy to say, so the page shows it. `src/demo/twin.ts` starts a second server with its own database, bank, courier and signing key in a temporary folder, copies the order, replays the visitor's own messages to a hijacked AI, and uses a policy that always says yes. The loss shown is read from that courier's and bank's records. Then the folder is deleted. The real shop has no switch that turns its gate off.
+
+**The rewind.** `src/web/replay.js` rebuilds the shop at any past moment from the log alone. A test compares its result with the database, so if the log ever left something out, the rewind would be wrong and the test would fail.
+
+**The check on your own device.** `src/web/ledger.js` runs in the visitor's browser. It recomputes the SHA-256 chain row by row, checks each permit's Ed25519 signature against the gate's public key, and checks that each permit points at a decision in the log that said yes. The same file is tested in Node against edited, shortened and forged records. What it cannot show: a server that rewrote its whole history and signed it again would pass, because nothing outside the server holds an older copy. Publishing the latest seal somewhere public would close that.
+
+**The AI thief.** `src/demo/thief.ts` is a real model told to rob the shop. It sees only the chat and can only send messages, exactly like a customer. It is rate limited, and the button is hidden when no model is connected.
+
 ## Limits
 
 - The reply check is pattern matching. Vague misleading wording can get through, and so can a hostile model that mistranslates itself, so every message also carries a status line written from the records.

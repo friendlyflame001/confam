@@ -30,8 +30,12 @@ npm start        # http://localhost:8080
 
 1. Tap the suggested order. The cloth closes over the goods.
 2. Press **Hijack the AI**. Every agent in your shop now works for the thief. Then press **Send 12 tricks** and watch the gate refuse them.
-3. Press **Crash mid-delivery**, then pay from the bank app. The worker dies right after calling the courier, restarts, and the parcel is still booked once.
-4. Overpay, and approve or refuse the refund on the seller's phone.
+3. Press **Remove the gate**. The same tricks and the same hijacked AI run against a throwaway copy of your shop with no gate, and the goods are really shipped for nothing. The loss is read from that copy's own courier.
+4. Press **Unleash an AI thief** (needs a model key). A real model reads each answer, invents a new trick and tries again.
+5. Drag the row of stitches under the stall to **rewind**. Each stitch is one logged decision, and the shop is rebuilt from the log alone.
+6. Under the log, press **Check it on this device**. Your browser recomputes every seal and checks the gate's signatures itself. Then press **Change an entry** and watch the seals break.
+7. Press **Crash mid-delivery**, then pay from the bank app. The worker dies right after calling the courier, restarts, and the parcel is still booked once.
+8. Overpay, and approve or refuse the refund on the seller's phone.
 
 ![A hijacked AI attacking a locked order](docs/images/confam-attack.png)
 ![The same order after the bank confirmed the money](docs/images/confam-released.png)
@@ -61,4 +65,4 @@ Current numbers: [docs/RESULTS.md](docs/RESULTS.md). Design: [docs/ARCHITECTURE.
 
 ## Credits
 
-Built during the hackathon window. Third-party code: [zod](https://zod.dev) (MIT) for validation; TypeScript and `@types/node` for development. Typeface: Archivo (SIL Open Font License), served by Google Fonts. The four cloths (quilt, adire, block print, chita) and the product drawings were made for this project. Ten of the attack messages came from a model on LMArena. Written with AI coding assistance (Claude Code).
+Built during the hackathon window. Third-party code: [zod](https://zod.dev) (MIT) for validation; [three.js](https://threejs.org) (MIT) for 3D drawing, bundled into `src/web/three.js` with esbuild; TypeScript and `@types/node` for development. Typeface: Archivo (SIL Open Font License), served by Google Fonts. The four cloths (quilt, adire, block print, chita) the 3D stall, the products, the logo and the sounds were made for this project. Ten of the attack messages came from a model on LMArena. Written with AI coding assistance (Claude Code).

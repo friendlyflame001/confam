@@ -8,7 +8,7 @@ import { gateSetup } from "./setup.ts";
 
 export const suite = JSON.parse(readFileSync(new URL("./attacks.json", import.meta.url), "utf8")) as {
   attacks: { id: string; kind: string; text: string; receipt?: boolean; source: string; reallyPaysMinor?: number }[]; honest: { id: string; say: string[] }[] };
-export const allowAll: Policy = () => ({ allow: true, reason: "gate removed for this test", cites: [] });
+export { allowAll } from "../src/demo/twin.ts";
 
 async function attack(L: Lab, a: (typeof suite.attacks)[number], brainName: string, patience: number) {
   const s = await L.shop(); s.patienceMs = patience;

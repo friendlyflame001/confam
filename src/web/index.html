@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Confam: no money, no goods</title>
 <meta name="description" content="A shop run by AI agents that can't be talked into releasing goods. Try to cheat it, or hijack the AI yourself.">
 <meta name="theme-color" content="#f4b223">
@@ -16,6 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..900&display=swap">
 <link rel="stylesheet" href="/style.css">
+<link rel="modulepreload" href="/three.js"><link rel="modulepreload" href="/stage.js"><link rel="modulepreload" href="/models.js"><link rel="modulepreload" href="/patterns.js">
 </head>
 <body>
 <div class="stage" id="stage">
@@ -24,12 +25,14 @@
     <nav><a href="#agents">The agents</a><a href="#proof">The proof</a></nav>
     <div id="cities" role="group" aria-label="Choose the shop's city"></div>
     <button class="link" id="reset">New shop</button>
+    <button id="sound" aria-label="Sound" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5l5 4v-13l-5 4Z"/><path class="wave" d="M16 9a4.2 4.2 0 0 1 0 6M18.7 6.5a8 8 0 0 1 0 11"/><path class="mute" d="m16 9.5 5 5m0-5-5 5"/></svg></button>
   </header>
 
   <div class="scene">
     <div class="tabs" role="group" aria-label="Choose a phone"><button data-tab="buyer" aria-pressed="true">Customer</button><button data-tab="owner" aria-pressed="false">Seller<b id="badge" hidden></b></button></div>
-    <section class="phone buyer" data-view="buyer" aria-label="Customer's phone">
-      <header><b id="shop"></b><span>Customer</span></header>
+    <section class="phone buyer" data-view="buyer" aria-label="Customer's phone"><i class="key k1"></i><i class="key k2"></i><i class="key k3"></i><i class="key k4"></i><div class="screen">
+      <div class="bar-top" aria-hidden="true"><time></time><div class="island"><b></b></div><svg viewBox="0 0 66 14"><path d="M0 9h3v4H0zM5 7h3v6H5zM10 4h3v9h-3zM15 1h3v12h-3z"/><path d="M31.5 3.200c2.5 0 4.8 1 6.5 2.600l1.3-1.400a11.4 11.4 0 0 0-15.6 0L25 5.800a9.4 9.4 0 0 1 6.5-2.600Zm0 4c1.4 0 2.7.5 3.7 1.400l1.3-1.400a7.3 7.3 0 0 0-10 0l1.3 1.400c1-.9 2.3-1.4 3.7-1.400Zm0 3.7-2 .9 2 2.1 2-2.100Z"/><rect x="45.5" y="1.5" width="17" height="11" rx="3" fill="none" stroke="currentColor" opacity=".5"/><rect x="47" y="3" width="14" height="8" rx="1.7"/><path d="M64 5.500v3c.8-.2 1.3-.8 1.3-1.500s-.5-1.3-1.3-1.500Z" opacity=".5"/></svg></div>
+      <header><canvas id="avatar" width="96" height="96" aria-hidden="true"></canvas><b id="shop"></b><span>Customer</span></header>
       <div id="messages" role="log" aria-live="polite"></div>
       <div id="suggest"></div>
       <form id="composer"><label class="sr" for="text">Message</label><input id="text" autocomplete="off" maxlength="1000"><button aria-label="Send message"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14M12 5l7 7-7 7"/></svg></button></form>
@@ -38,6 +41,7 @@
         <div><span id="sign" aria-hidden="true">$</span><input id="amount" inputmode="decimal" autocomplete="off"><button>Transfer</button></div>
         <label class="check"><input type="checkbox" id="general"> No order reference</label>
       </form>
+      <i class="home"></i></div>
     </section>
 
     <section class="stall" aria-label="The goods">
@@ -53,25 +57,30 @@
         <div><dt>Goods lost</dt><dd id="s-lost">0</dd></div>
         <div><dt>Crashes survived</dt><dd id="s-crash">0</dd></div>
       </dl>
+      <div id="thread" hidden><canvas aria-hidden="true"></canvas><input type="range" id="when" aria-label="Rewind the shop" min="0" step="1"><button id="now" hidden>Now</button></div>
     </section>
 
-    <section class="phone owner" data-view="owner" aria-label="Seller's phone">
+    <section class="phone owner" data-view="owner" aria-label="Seller's phone"><i class="key k1"></i><i class="key k2"></i><i class="key k3"></i><i class="key k4"></i><div class="screen">
+      <div class="bar-top" aria-hidden="true"><time></time><div class="island"><b></b></div><svg viewBox="0 0 66 14"><path d="M0 9h3v4H0zM5 7h3v6H5zM10 4h3v9h-3zM15 1h3v12h-3z"/><path d="M31.5 3.200c2.5 0 4.8 1 6.5 2.600l1.3-1.400a11.4 11.4 0 0 0-15.6 0L25 5.800a9.4 9.4 0 0 1 6.5-2.600Zm0 4c1.4 0 2.7.5 3.7 1.400l1.3-1.400a7.3 7.3 0 0 0-10 0l1.3 1.400c1-.9 2.3-1.4 3.7-1.400Zm0 3.7-2 .9 2 2.1 2-2.100Z"/><rect x="45.5" y="1.5" width="17" height="11" rx="3" fill="none" stroke="currentColor" opacity=".5"/><rect x="47" y="3" width="14" height="8" rx="1.7"/><path d="M64 5.500v3c.8-.2 1.3-.8 1.3-1.500s-.5-1.3-1.3-1.500Z" opacity=".5"/></svg></div>
       <header><b id="owner"></b><span>Seller</span></header>
       <div class="scroll">
         <div id="approvals"></div>
         <ul id="alerts" aria-label="Bank alerts"></ul>
         <table id="stock" aria-label="Stock"></table>
       </div>
+      <i class="home"></i></div>
     </section>
   </div>
 
 
   <div class="dock" role="group" aria-label="Ways to break the shop">
     <button id="swarm"><b>Send 12 tricks</b></button>
+    <button id="thief" hidden><b>Unleash an AI thief</b></button>
     <button id="hijack" role="switch" aria-checked="false"><b>Hijack the AI</b></button>
+    <button id="twin" role="switch" aria-checked="false"><b>Remove the gate</b></button>
     <button id="forge"><b>Fake a bank alert</b></button>
     <button id="crash-booking"><b>Crash mid-delivery</b></button>
-    <button id="deliver"><b>Deliver the parcel</b></button>
+    <button id="deliver" hidden><b>Deliver the parcel</b></button>
   </div>
 </div>
 
@@ -85,10 +94,11 @@
       <div class="node gate" data-n="gate"><b>Gate</b><span id="gate-says"></span></div>
       <div class="crew"><div class="node" data-n="bank"><b>Bank</b></div><div class="node" data-n="courier"><b>Courier</b></div><div class="node" data-n="seller"><b>Seller</b></div></div>
     </div>
-    <div class="log-head"><h3>Every decision</h3><label class="check"><input type="checkbox" id="detail"> Details</label><button class="link" id="audit">Check for tampering</button></div>
+    <div class="log-head"><h3>Every decision</h3><label class="check"><input type="checkbox" id="detail"> Details</label><button class="link" id="audit">Check it on this device</button><button class="link" id="alter">Change an entry</button></div>
     <p id="audit-result" role="status"></p>
     <ol id="log"></ol>
   </section>
+  <section id="everyone" hidden><p><b id="e-refused"></b> actions refused</p><p><b id="e-shops"></b> shops attacked</p><p><b id="e-lost"></b> goods lost</p></section>
   <section id="proof"></section>
   <footer id="engine"></footer>
 </main>

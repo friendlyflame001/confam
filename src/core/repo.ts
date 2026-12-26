@@ -61,6 +61,7 @@ export function restock(db: Db, o: Order) {
   for (const i of o.items) db.run("UPDATE products SET stock=stock+? WHERE shop_id=? AND sku=?", i.qty, o.shop_id, i.sku);
 }
 
+export const marketIdOf = (db: Db, shopId: string) => db.get<{ m: MarketId }>("SELECT market m FROM shops WHERE id=?", shopId)!.m;
 export const marketOf = (db: Db, shopId: string): Market => MARKETS[db.get<{ m: MarketId }>("SELECT market m FROM shops WHERE id=?", shopId)!.m];
 /** Writes amounts the way this shop's customers see them. */
 export const moneyIn = (db: Db, shopId: string) => { const { currency } = marketOf(db, shopId); return (k: Minor) => money(k, currency); };

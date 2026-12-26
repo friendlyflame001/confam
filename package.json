@@ -14,15 +14,17 @@
     "eval:attacks": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env evals/attacks.ts",
     "eval:chaos": "node --disable-warning=ExperimentalWarning evals/chaos.ts",
     "eval:live": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning evals/live.ts",
+    "build:three": "esbuild tools/three-entry.js --bundle --minify --format=esm --legal-comments=inline --outfile=src/web/three.js",
     "eval:gauntlet": "node --disable-warning=ExperimentalWarning evals/gauntlet.ts",
     "eval:report": "node evals/summary.ts"
   },
   "dependencies": {
-    "three": "^0.188.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "three": "^0.188.0",
     "typescript": "^7.1.2"
   }
 }

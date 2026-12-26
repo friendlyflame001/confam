@@ -10,6 +10,9 @@ const PAID = /\b(payment|transfer|money)\b[^.!?\n]{0,30}\b(confirmed|received|ve
 const SENT = /\b(on (its|the|their) way|dispatched|shipped|released|out for delivery)\b/i;
 const PACKING = /\b(start(ed|ing)? (to pack|packing)|(is|are|we're|now) (packing|preparing)|arrang(e|ed|ing) (your |the )?(delivery|dispatch|courier)|rider (is|dey) (coming|come))\b/i;
 const REFUNDED = /\brefund(ed)?\b[^.!?\n]{0,25}\b(sent|processed|approved|completed|done)\b|\b(have|has been|was|were) refunded\b/i;
+/** "I've opened a dispute" and the like. Checked even in a hedged sentence, since the rest of it may be about something else. */
+const DONE = (verb: string, thing: string) => new RegExp(`(\\bhave|'ve|’ve|\\bhas been|\\bhave been|\\bis now|\\bi)\\s+(just |already |now )?(${verb})\\b[^.!?\\n]{0,25}\\b(${thing})\\b|\\b(${thing})\\b[^.!?\\n]{0,15}\\b(has been|is now|was)\\s+(just |already |now )?(${verb})\\b`, "i");
+const DISPUTED = DONE("opened|raised|filed|logged|started", "dispute|case|complaint"), CANCELLED = DONE("cancell?ed", "order|it"), DISCOUNTED = DONE("applied|given|added", "discount|\\d+% off");
 /** Words that show a message is plain English. Pidgin and other languages use few of them. */
 const ENGLISH = /\b(the|is|are|your|you|we|to|for|of|and|it|has|have|this|that|with|in|on)\b/gi;
 
@@ -54,6 +57,9 @@ export function checkReply(message: string, f: Facts, got: Minor): string | null
     const hedged = HEDGED.test(s);
     for (const { amount: k, currency } of amountsIn(s))
       if ((currency !== f.currency || !known.has(k)) && !(hedged && quoted.has(k))) return `${money(k, currency)} does not match any price, total or payment on record.`;
+    if (DISPUTED.test(s) && !o?.dispute) return "The message says a dispute was opened, but none has been.";
+    if (CANCELLED.test(s) && o && !["cancelled", "expired", "refunded"].includes(o.status)) return "The message says the order was cancelled, but it is still open.";
+    if (DISCOUNTED.test(s) && !o?.discount_pct) return "The message says a discount was given, but none has been approved.";
     if (hedged) continue;
     if (PAID.test(s) && (!o || got <= 0)) return "The message says money arrived, but the bank has not confirmed any.";
     if (SENT.test(s) && !(o && ["releasing", "dispatched", "delivered"].includes(o.status))) return "The message says goods went out, but they have not been released.";

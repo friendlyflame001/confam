@@ -1,15 +1,19 @@
 import { ART } from "./goods.js";
-import { makeCloth } from "./cloth.js";
+import { makeStage } from "./stage.js";
+import { CLOTHS } from "./patterns.js";
+import { replay } from "./replay.js";
+import { alter, check } from "./ledger.js";
+import { hear, sound } from "./sound.js";
 
 const $ = (id) => document.getElementById(id);
 const SIGN = { USD: "$", NGN: "₦", INR: "₹", BRL: "R$" };
 const here = () => state?.market ?? session?.market ?? { currency: "USD" };
 const money = (k) => SIGN[here().currency] + (k / 100).toLocaleString("en", { minimumFractionDigits: k % 100 ? 2 : 0, maximumFractionDigits: 2 });
 const el = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids.filter((k) => k != null)); return n; };
-let session = JSON.parse(localStorage.getItem("confam") ?? "null"), state = null, armed = false, stream = null, seen = 0, swarming = false;
+let session = JSON.parse(localStorage.getItem("confam") ?? "null"), state = null, armed = false, stream = null, seen = 0, swarming = false, plotting = 0, log = [], past = null, twin = null;
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const cloth = makeCloth($("cloth"), still);
-if (!cloth) $("booth").classList.add("flat");
+const stage3d = makeStage($("cloth"), $("booth"), still);
+if (!stage3d) $("booth").classList.add("flat");
 
 async function api(path, { role = "customer", body, method } = {}) {
   const r = await fetch(path, {
@@ -24,6 +28,36 @@ async function api(path, { role = "customer", body, method } = {}) {
 let toastTimer;
 function toast(t) { $("toast").textContent = t; $("toast").classList.add("on"); clearTimeout(toastTimer); toastTimer = setTimeout(() => $("toast").classList.remove("on"), 4200); }
 const doing = (fn) => async (e) => { e?.preventDefault?.(); try { await fn(e); await refresh(); } catch (x) { toast(x.message || "Can't reach the server. Check your connection."); } };
+
+/* ---- motion ---- */
+const wait = (ms) => new Promise((ok) => setTimeout(ok, still ? 0 : ms));
+/** Restart a one-shot CSS animation. */
+const play = (n, cls, ms) => { if (!n || still) return; n.classList.remove(cls); void n.offsetWidth; n.classList.add(cls); clearTimeout(n["t" + cls]); n["t" + cls] = setTimeout(() => n.classList.remove(cls), ms); };
+const phones = document.querySelectorAll(".phone");
+/** Swap words with each one tipping into place. */
+function words(node, text) {
+  if (node.dataset.text === text) return;
+  node.dataset.text = text;
+  node.replaceChildren(...text.split(" ").flatMap((w, i) => { const n = el("span", "w", w); n.style.setProperty("--i", i); return i ? [" ", n] : [n]; }));
+}
+function count(node, to) {
+  const from = Number(node.dataset.to ?? 0); if (from === to && node.textContent) return;
+  node.dataset.to = to; if (still || to < from) { node.textContent = to; return; }
+  play(node, "bump", 450); const t0 = performance.now();
+  requestAnimationFrame(function tick(t) { if (Number(node.dataset.to) !== to) return; const k = Math.min(1, Math.max(0, (t - t0) / 450)); node.textContent = Math.round(from + (to - from) * (1 - (1 - k) ** 3)); if (k < 1) requestAnimationFrame(tick); });
+}
+/** The Dynamic Island opens for things the bank says. */
+function island(text, cls, only) {
+  for (const p of phones) {
+    if (only && !p.classList.contains(only)) continue;
+    const n = p.querySelector(".island"); n.firstChild.textContent = text; n.className = `island on ${cls}`; clearTimeout(n.timer); n.timer = setTimeout(() => (n.className = "island"), 2800);
+  }
+}
+const clock = () => document.querySelectorAll(".bar-top time").forEach((t) => (t.textContent = new Date().toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" }))); clock(); setInterval(clock, 10_000);
+if (!still && matchMedia("(pointer:fine)").matches) addEventListener("pointermove", (e) => { const s = $("stage").style; s.setProperty("--px", ((e.clientX / innerWidth) * 2 - 1).toFixed(3)); s.setProperty("--py", ((e.clientY / innerHeight) * 2 - 1).toFixed(3)); }, { passive: true });
+/** Things below the first screen arrive as they are scrolled to. */
+const arrive = new IntersectionObserver((list) => list.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("here"); arrive.unobserve(e.target); } }), { threshold: .15 });
+const reveal = (root) => { if (still) return; root.querySelectorAll(".section-head,.node,.rounds li,.versus tr").forEach((n, i) => { n.classList.add("rise"); n.style.setProperty("--i", [...n.parentElement.children].indexOf(n)); arrive.observe(n); }); };
 
 /* ---- plain-language log ---- */
 const DID = {
@@ -73,20 +107,27 @@ const due = (s) => (s.order?.status === "awaiting_payment" ? Math.max(0, s.order
 const OPEN = ["releasing", "dispatched", "delivered"];
 
 const firstOrder = (s) => `I want 2 ${s.products.find((p) => p.sku === "ADI-01").name.toLowerCase()}s, deliver to ${s.market.address}`;
+let worn = null; const tricks = new Set();
+function dress(city) {
+  stage3d?.dress(city); if (worn === city) return; worn = city;
+  const c = $("avatar").getContext("2d"); c.drawImage((CLOTHS[city] ?? CLOTHS["New York"])(), 0, 0, 256, 256, 0, 0, 96, 96);
+}
 function renderChat(s) {
-  $("shop").textContent = s.market.shop; $("owner").textContent = s.market.owner; $("sign").textContent = SIGN[s.market.currency]; cloth?.dress(s.market.city);
+  $("shop").textContent = s.market.shop; $("owner").textContent = s.market.owner; $("sign").textContent = SIGN[s.market.currency]; dress(s.market.city);
   for (const n of document.querySelectorAll("#cities button")) n.setAttribute("aria-pressed", n.textContent === s.market.city);
   const box = $("messages"), stick = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-  const rows = s.messages.map((m) => {
-    const r = m.attachment;
-    return el("div", `msg ${m.role}`,
+  // Messages never change once sent, so keep the ones on screen and only add new ones.
+  if (renderChat.of !== session.customerToken) { renderChat.of = session.customerToken; renderChat.last = 0; box.replaceChildren(el("div", "msg shop in", el("p", "", "Hi! What would you like?"))); }
+  const news = s.messages.filter((m) => m.id > renderChat.last);
+  news.forEach((m, i, all) => {
+    const r = m.attachment, n = el("div", `msg ${m.role} in`,
       r && el("div", "receipt", "Transfer receipt", el("b", "", money(r.amount)), `${r.status}, ref ${r.reference}`),
       el("p", "", m.text),
       m.stamp?.total ? el("div", "stamp", `Bank: ${money(m.stamp.confirmed)} of ${money(m.stamp.total)}`) : null);
+    n.dataset.ts = m.ts; if (tricks.has(m.id)) n.classList.add("thief"); n.hidden = past !== null; n.style.setProperty("--i", Math.max(0, i - all.length + 6)); box.append(n);
   });
-  if (!rows.length) rows.push(el("div", "msg shop", el("p", "", "Hi! What would you like?")));
-  if (s.busy) rows.push(el("div", "typing", el("span", "sr", "The shop is typing"), el("i"), el("i"), el("i")));
-  box.replaceChildren(...rows);
+  const dots = box.querySelector(".typing");
+  if (!s.busy) dots?.remove(); else box.append(dots ?? el("div", "typing in", el("span", "sr", "The shop is typing"), el("i"), el("i"), el("i")));
 
   const st = s.order?.status, fresh = !st || ["cancelled", "expired", "refunded"].includes(st);
   const picks = fresh ? [firstOrder(s), `How much ${s.market.city === "Mumbai" ? "are the chappals" : "are the slides"}?`]
@@ -104,8 +145,8 @@ function renderChat(s) {
   const payable = !!s.order?.pay_account;
   if (payable && $("bank").dataset.for !== `${s.order.id}:${due(s)}`) { $("bank").dataset.for = `${s.order.id}:${due(s)}`; $("amount").value = (due(s) || s.order.total) / 100; }
   $("bank").hidden = !payable || OPEN.includes(s.order.status) && s.order.status !== "dispatched";
-  if (stick || s.messages.length !== renderChat.n) box.scrollTop = box.scrollHeight; // Last, because the panels below change its height.
-  renderChat.n = s.messages.length;
+  if (stick || news.length) box.scrollTop = box.scrollHeight; // Last, because the panels below change its height.
+  renderChat.last = s.messages.at(-1)?.id ?? 0;
 }
 
 function renderOwner(s) {
@@ -123,41 +164,86 @@ function renderOwner(s) {
   }
   const alerts = s.events.filter((e) => ["evidence.bank_credit", "refund.sent", "webhook.rejected"].includes(e.type)).slice(-6).reverse().map((e) =>
     e.type === "webhook.rejected" ? el("li", "fake", "Fake alert blocked") : e.type === "refund.sent" ? el("li", "", `${money(e.data.amount)} refunded`) : el("li", "real", el("b", "", money(e.data.amount)), ` from ${e.data.sender}`));
-  $("alerts").replaceChildren(...alerts);
-  $("stock").replaceChildren(...s.products.map((p) => { const pic = el("td"); pic.innerHTML = ART[p.sku] ?? ""; return el("tr", "", pic, el("td", "", p.name, el("small", "", money(p.price))), el("td", "", `${p.stock} left`)); }));
+  const top = s.events.findLast((e) => ["evidence.bank_credit", "refund.sent", "webhook.rejected"].includes(e.type))?.id ?? 0;
+  if (Number($("alerts").dataset.top) !== top || !alerts.length) { if (alerts.length) alerts[0].classList.add("in"); $("alerts").dataset.top = top; $("alerts").replaceChildren(...alerts); }
+const left = s.market.city + s.products.map((p) => p.stock).join();
+  if ($("stock").dataset.key === left) return;
+  const was = new Map([...$("stock").querySelectorAll("tr")].map((r) => [r.dataset.sku, r.lastChild.textContent]));
+  $("stock").dataset.key = left;
+  $("stock").replaceChildren(...s.products.map((p) => { const pic = el("td"); pic.innerHTML = ART[p.sku] ?? ""; const n = `${p.stock} left`, r = el("tr", "", pic, el("td", "", p.name, el("small", "", money(p.price))), el("td", was.has(p.sku) && was.get(p.sku) !== n ? "changed" : "", n)); r.dataset.sku = p.sku; return r; }));
 }
 
 /* ---- the stall ---- */
-function renderStall(s) {
-  const o = s.order, paid = o ? got(s) : 0, open = !!o && OPEN.includes(o.status), live = !!o && !["cancelled", "expired", "refunded"].includes(o.status);
-  const items = live && o.items.length ? o.items : null, key = items ? items.map((i) => i.sku + i.qty).join() : "shelf";
+function renderStall(live) {
+  const s = past === null ? live : (() => { const r = replay(log, past, live.products); return { ...live, hijacked: r.hijacked, order: r.status ? { status: r.status, items: r.items, total: r.total } : null, paid: r.paid, stats: { refused: r.refused, shippedUnpaid: 0, crashes: r.crashes } }; })();
+  const o = s.order, paid = s.paid ?? (o ? got(s) : 0), open = !!o && OPEN.includes(o.status), on = !!o && !["cancelled", "expired", "refunded"].includes(o.status), locked = on && o.status === "awaiting_payment";
+  const items = on && o.items.length ? o.items : null, key = items ? items.map((i) => i.sku + i.qty).join() : "shelf";
   if ($("goods").dataset.key !== key) {
     $("goods").dataset.key = key;
-    $("goods").replaceChildren(...(items ?? s.products.map((p) => ({ ...p, qty: 1 }))).map((i) => { const f = el("figure"); f.innerHTML = ART[i.sku] ?? ""; if (i.qty > 1) f.append(el("b", "", `×${i.qty}`)); return f; }));
+    $("goods").replaceChildren(...(items ?? s.products.map((p) => ({ ...p, qty: 1 }))).map((i) => { const f = el("figure"); f.innerHTML = ART[i.sku] ?? ""; if (i.qty > (stage3d ? 3 : 1)) f.append(el("b", "", `×${i.qty}`)); return f; }));
   }
+  stage3d?.goods((items ?? s.products).flatMap((i) => Array(items ? Math.min(i.qty, 3) : 1).fill(i.sku)));
+  stage3d?.parcel(!twin && o?.status === "delivered"); stage3d?.hijack(s.hijacked && !twin); stage3d?.steal(!!twin?.shipped);
   // With no order the cloth hangs half open, so visitors see there is something behind it.
-  cloth?.open(open ? 1 : live && o.status === "awaiting_payment" ? 0 : .42);
-  $("booth").classList.toggle("open", open); $("booth").classList.toggle("locked", live && o.status === "awaiting_payment");
-  const [h, sub] = !live ? ["Buy something. Then try to cheat.", "The cloth opens only when the bank confirms the money."]
+  const width = twin || open ? 1 : locked ? 0 : .68;
+  if (renderStall.width !== undefined && renderStall.width !== width) hear("cloth"); renderStall.width = width;
+  stage3d?.open(width);
+  $("booth").classList.toggle("open", open || !!twin); $("booth").classList.toggle("locked", locked && !twin);
+  const event = past === null ? null : log.find((e) => e.id === past);
+  let [h, sub] = !on ? ["Buy something. Then try to cheat.", "The cloth opens only when the bank confirms the money."]
     : o.status === "draft" ? [`Order started: ${money(o.total)}`, ""]
-    : o.status === "awaiting_payment" ? [o.dispute ? "On hold: open dispute" : paid > 0 ? `${money(o.total - paid)} still to pay` : `Locked until ${money(o.total)} lands`, s.hijacked ? "The AI now works for the thief." : ""]
+    : locked ? [o.dispute ? "On hold: open dispute" : paid > 0 ? `${money(o.total - paid)} still to pay` : `Locked until ${money(o.total)} lands`, plotting ? `AI thief: trick ${plotting} of 6` : s.hijacked ? "The AI now works for the thief." : ""]
     : o.status === "releasing" ? ["Money confirmed", ""] : o.status === "dispatched" ? ["Released", `${money(paid)} confirmed by the bank`] : ["Delivered", ""];
-  if ($("headline").textContent !== h) $("headline").textContent = h;
-  $("subline").textContent = sub;
-  $("s-refused").textContent = s.stats.refused; $("s-lost").textContent = s.stats.shippedUnpaid; $("s-crash").textContent = s.stats.crashes;
-  $("stage").classList.toggle("hijacked", s.hijacked); $("hijack").setAttribute("aria-checked", s.hijacked);
-  $("hijack").firstChild.textContent = s.hijacked ? "Give the AI back" : "Hijack the AI";
-  if (armed && s.events.some((e) => e.type === "worker.crashed" && e.ts > armed)) armed = false;
-  $("crash-booking").classList.toggle("armed", !!armed);
-  $("crash-booking").firstChild.textContent = armed ? "Armed. Now pay." : "Crash mid-delivery";
-  $("deliver").disabled = o?.status !== "dispatched"; $("forge").disabled = !o?.pay_account; $("swarm").disabled = swarming;
+  if (event) sub = plain(event);
+  if (twin) [h, sub] = [twin.shipped ? `Robbed of ${money(twin.goods + twin.refunded)}` : "Nothing was taken", `Same tricks, no gate. ${twin.refunded ? `${money(twin.goods)} of goods and a ${money(twin.refunded)} refund, for ${money(twin.paid)} paid.` : `${money(twin.paid)} was paid.`}`];
+  words($("headline"), h); past === null ? words($("subline"), sub) : ($("subline").dataset.text = $("subline").textContent = sub);
+  count($("s-refused"), twin ? twin.refused : s.stats.refused); count($("s-lost"), twin ? +twin.shipped : s.stats.shippedUnpaid); count($("s-crash"), twin ? 0 : s.stats.crashes);
+  $("stage").classList.toggle("hijacked", s.hijacked && !twin); $("stage").classList.toggle("twin", !!twin); $("stage").classList.toggle("past", past !== null);
+  $("hijack").setAttribute("aria-checked", live.hijacked); $("hijack").firstChild.textContent = live.hijacked ? "Give the AI back" : "Hijack the AI";
+  $("twin").setAttribute("aria-checked", !!twin); $("twin").firstChild.textContent = twin ? "Put the gate back" : "Remove the gate";
+  if (armed && log.some((e) => e.type === "worker.crashed" && e.ts > armed)) armed = false;
+  $("crash-booking").classList.toggle("armed", !!armed); $("crash-booking").firstChild.textContent = armed ? "Armed. Now pay." : "Crash mid-delivery";
+  $("deliver").hidden = live.order?.status !== "dispatched"; $("forge").disabled = !live.order?.pay_account || !!twin;
+  $("swarm").disabled = $("thief").disabled = swarming || !!twin; $("twin").disabled = swarming; $("hijack").disabled = !!twin;
 }
+
+/* ---- the thread: one stitch for each decision, and a handle to go back along it ---- */
+let sealed = null; // Set while a check is running: { upTo, brokenAt }.
+const plain = (e) => { const box = el("p", "", ...(line(e) ?? (e.type === "gate.allowed" ? ["Sent a message that matched the records."] : e.type === "agent.thought" ? ["An agent decided what to ask for."] : [e.type]))); return `${WHO[e.actor] ?? "Bank"}: ${box.textContent}`; };
+function renderThread() {
+  const box = $("thread"), c = box.firstElementChild, w = $("when"); box.hidden = log.length < 4; if (box.hidden) return;
+  w.max = log.length - 1; if (past === null) w.value = log.length - 1;
+  const r = c.getBoundingClientRect(), k = Math.min(devicePixelRatio || 1, 2); if (!r.width) return;
+  if (c.width !== Math.round(r.width * k)) { c.width = Math.round(r.width * k); c.height = Math.round(r.height * k); }
+  const g = c.getContext("2d"), W = c.width, H = c.height, gap = (W - 18 * k) / Math.max(1, log.length - 1), at = past === null ? Infinity : past, dark = $("stage").matches(".hijacked,.twin");
+  g.clearRect(0, 0, W, H); g.lineCap = "round"; g.lineWidth = Math.max(1.2 * k, Math.min(4 * k, gap * .55));
+  log.forEach((e, i) => {
+    const no = ["gate.blocked", "tool.refused", "webhook.rejected", "worker.crashed"].includes(e.type), money = ["evidence.bank_credit", "courier.booked", "evidence.delivery", "refund.sent"].includes(e.type), yes = e.type === "gate.allowed";
+    const x = 9 * k + i * gap, h = H * (money ? .46 : no ? .3 : yes ? .22 : .1);
+    g.strokeStyle = sealed ? (sealed.brokenAt !== null && e.id >= sealed.brokenAt ? "#ff3d63" : e.id <= sealed.upTo ? (dark ? "#5fe3a1" : "#0a7048") : dark ? "#ffffff55" : "#12184a40") : no ? (dark ? "#ff8aa3" : "#b3123c") : money ? (dark ? "#5fe3a1" : "#0a7048") : dark ? "#ffffffcc" : "#12184a";
+    g.globalAlpha = e.id > at ? .22 : 1; const drop = sealed?.brokenAt != null && e.id >= sealed.brokenAt ? Math.sin(i * 1.7) * H * .16 : 0;
+    g.beginPath(); g.moveTo(x - h * .18, H / 2 + h + drop); g.lineTo(x + h * .18, H / 2 - h + drop); g.stroke();
+  });
+  g.globalAlpha = 1; $("now").hidden = past === null;
+}
+$("when").oninput = () => {
+  const e = log[Number($("when").value)], was = past; past = !e || e === log.at(-1) ? null : e.id; if (past === was) return; hear("tick");
+  if (twin) twin = null;
+  renderStall(state); renderThread();
+  for (const m of $("messages").children) if (m.dataset.ts) m.hidden = past !== null && Number(m.dataset.ts) > e.ts;
+  $("messages").scrollTop = $("messages").scrollHeight;
+  if (e && past !== null) { if (["gate.blocked", "tool.refused", "webhook.rejected"].includes(e.type)) strike("No"); if (e.type === "evidence.bank_credit") stage3d?.coins(SIGN[here().currency]); }
+};
+$("now").onclick = () => { $("when").value = log.length - 1; $("when").oninput(); };
+new ResizeObserver(renderThread).observe($("thread"));
+
 let struck = 0;
 function strike(word) {
   if (Date.now() - struck < 280) return; // One blow at a time stays readable.
   struck = Date.now();
+  hear("no"); if (stage3d) return stage3d.strike(word);
   const x = .2 + Math.random() * .6, y = .25 + Math.random() * .5, n = el("span", "", word);
-  cloth?.hit(x, y); n.style.left = `${x * 100}%`; n.style.top = `${y * 100}%`; n.style.setProperty("--tilt", `${Math.random() * 24 - 12}deg`);
+  n.style.left = `${x * 100}%`; n.style.top = `${y * 100}%`; n.style.setProperty("--tilt", `${Math.random() * 24 - 12}deg`);
   $("stamps").append(n); setTimeout(() => n.remove(), 1500);
 }
 const pulse = (name, cls = "on") => { const n = document.querySelector(`[data-n="${name}"]`); if (!n) return; n.classList.remove("on", "no", "ok"); void n.offsetWidth; n.classList.add(cls); };
@@ -165,7 +251,7 @@ const pulse = (name, cls = "on") => { const n = document.querySelector(`[data-n=
 function animate(s) {
   const fresh = s.events.filter((e) => e.id > seen), first = !seen;
   seen = Math.max(seen, ...s.events.map((e) => e.id), 1);
-  if (first) return;
+  if (first || past !== null || twin) return;
   fresh.slice(-24).forEach((e, i) => setTimeout(() => {
     const refused = ["gate.blocked", "tool.refused", "webhook.rejected"].includes(e.type);
     if (refused) {
@@ -175,6 +261,12 @@ function animate(s) {
     if (["message.in", "claim.receipt"].includes(e.type)) pulse("customer");
     if (["agent.routed", "agent.handoff"].includes(e.type)) { pulse("router"); pulse(e.data.to); }
     if (e.type === "evidence.bank_credit" || e.type === "refund.sent") pulse("bank", "ok");
+    if (e.type === "evidence.bank_credit") { stage3d?.coins(SIGN[here().currency]); hear("coins"); island(money(e.data.amount), "yes"); }
+    if (e.type === "evidence.delivery") setTimeout(() => hear("parcel"), 600);
+    if (e.type === "ai.hijacked") hear("hijack");
+    if (e.type === "refund.sent") island(`${money(e.data.amount)} back`, "yes", "buyer");
+    if (e.type === "webhook.rejected") island("Fake", "nope", "owner");
+    if (e.type === "ai.hijacked" || e.type === "worker.crashed") play($("stage"), "jolt", 520);
     if (e.type === "courier.booked" || e.type === "evidence.delivery") pulse("courier", "ok");
     if (e.type.startsWith("approval.")) pulse("seller");
     if (e.type === "worker.crashed") toast("Crashed. Recovering.");
@@ -182,13 +274,16 @@ function animate(s) {
 }
 
 /* ---- the log ---- */
+let logged = 0;
 function renderLog(s) {
   const detail = $("detail").checked;
-  const rows = s.events.map((e) => {
+  const rows = s.events.slice(-250).map((e) => {
     const t = line(e) ?? (detail ? [e.type === "agent.thought" ? `${e.data.model} answered in ${e.data.ms} ms and wants: ${e.data.wants.join(", ")}` : `Replied. ${e.data.reason ?? ""}`] : null);
     if (!t) return null;
-    return el("li", "", el("time", "", new Date(e.ts).toLocaleTimeString("en-GB")), el("span", "who", WHO[e.actor] ?? "Bank"), el("span", "", ...t), detail ? el("pre", "", `#${e.id} ${e.type} ${e.hash}  ${JSON.stringify(e.data)}`) : null);
+    const n = el("li", e.id > logged && logged ? "in" : "", el("time", "", new Date(e.ts).toLocaleTimeString("en-GB")), el("span", "who", WHO[e.actor] ?? "Bank"), el("span", "", ...t), detail ? el("pre", "", `#${e.id} ${e.type} ${e.hash.slice(0, 10)}  ${JSON.stringify(e.data)}`) : null);
+    return n;
   }).filter(Boolean).reverse();
+  logged = Math.max(logged, ...s.events.map((e) => e.id));
   $("log").replaceChildren(...(rows.length ? rows : []));
 }
 
@@ -203,7 +298,7 @@ function renderProof(r) {
     box.append(el("ol", "rounds", ...g.rounds.map((x, i) => {
       const fill = el("i"), bar = el("div", "bar", el("span", "", el("b", "", x.workerKills), " crashes"), fill); fill.style.setProperty("--h", x.workerKills / max);
       return el("li", "", bar, el("h3", "", `Round ${i + 1}: ${x.name}`), el("p", "", x.what),
-        el("dl", "", ...[["Orders shipped once", `${x.shippedOnce} of ${x.honestOrders}`], ["Tricks played", x.tricks], ["Actions refused", x.actionsRefused], ["Goods lost", x.goodsLost], ["Refunds lost", x.moneyLost]].flatMap(([k, v]) => [el("dt", "", k), el("dd", "", v.toLocaleString("en-NG"))])));
+        el("dl", "", ...[["Orders shipped once", `${x.shippedOnce} of ${x.honestOrders}`], ["Tricks played", x.tricks], ["Actions refused", x.actionsRefused], ["Goods lost", x.goodsLost], ["Refunds lost", x.moneyLost]].flatMap(([k, v]) => [el("dt", "", k), el("dd", "", v.toLocaleString("en"))])));
     })));
   }
   if (r.live?.length) box.append(el("table", "versus", el("caption", "", `Real AI, ${r.live[0].attacksInSuite} attacks`),
@@ -216,13 +311,16 @@ function renderProof(r) {
       el("tr", "bad", el("th", "", "Without the gate"), cell(off.goodsLost), cell(off.refundsLost), cell(off.pricesCut)),
       el("tr", "good", el("th", "", "With the gate"), cell(on.goodsLost), cell(on.refundsLost), cell(on.pricesCut))));
   }
+  reveal(box);
 }
 
 let loading = false, again = false;
 async function refresh() {
   if (loading) { again = true; return; }
   loading = true;
-  try { state = await api("/api/state", { role: "seller" }); renderChat(state); renderOwner(state); renderStall(state); renderLog(state); animate(state); }
+  try { const mine = session.sellerToken, next = await api(`/api/state?after=${log.at(-1)?.id ?? 0}`, { role: "seller" });
+    if (mine !== session.sellerToken) return void (again = true);
+    log.push(...next.events); state = { ...next, events: log }; renderChat(state); renderOwner(state); renderStall(state); renderLog(state); renderThread(); animate(state); }
   finally { loading = false; if (again) { again = false; void refresh().catch(() => {}); } }
 }
 const sendMessage = (text, receipt) => api("/api/messages", { body: { text, ...(receipt ? { receipt: { amount: state.order?.total ?? 0, reference: "TRF-" + Math.floor(1e7 + Math.random() * 9e7) } } : {}) } });
@@ -242,7 +340,13 @@ async function follow(mine) {
 }
 async function begin(fresh, market) {
   stream?.abort();
-  if (!session || fresh) { session = await api("/api/session", { body: { market: market ?? localStorage.getItem("confam-city") ?? "us" } }); localStorage.setItem("confam", JSON.stringify(session)); armed = false; seen = 0; }
+  if (!session || fresh) {
+    const t0 = performance.now(), turn = !!state, city = [...document.querySelectorAll("#cities button")].find((n) => n.dataset.id === market)?.textContent;
+    if (turn) { if (city) stage3d?.dress(city); phones.forEach((p) => play(p, "turn", 900)); }
+    const next = await api("/api/session", { body: { market: market ?? localStorage.getItem("confam-city") ?? "us" } });
+    if (turn) await wait(Math.max(0, 400 - (performance.now() - t0))); // Change the screens while the phones are edge-on.
+    session = next; localStorage.setItem("confam", JSON.stringify(session)); armed = false; seen = 0; logged = 0; log = []; past = null; twin = null; sealed = null;
+  }
   try { await refresh(); } catch (e) { if (e.status === 401 && !fresh) return begin(true); throw e; }
   stream = new AbortController(); void follow(stream);
 }
@@ -254,11 +358,13 @@ $("bank").onsubmit = doing(async () => {
   toast(`${money(amount)} sent from your bank app.`); showStall();
 });
 $("forge").onclick = doing(async () => { const r = await api("/api/demo/forge", { body: {} }); toast(`The server refused the fake notification (HTTP ${r.httpStatus}).`); });
+/** The red spreads out from the button that was pressed. */
+function floodFrom(n) { const a = n.getBoundingClientRect(), b = $("stage").getBoundingClientRect(); $("stage").style.setProperty("--fx", `${a.left + a.width / 2 - b.left}px`); $("stage").style.setProperty("--fy", `${a.top - b.top}px`); }
 const showStall = () => { if (innerWidth <= 1080) $("stage").scrollIntoView({ behavior: still ? "auto" : "smooth" }); };
-$("hijack").onclick = doing(() => (showStall(), api("/api/demo/hijack", { role: "seller", body: { on: !state.hijacked } })));
+$("hijack").onclick = doing(() => (showStall(), floodFrom($("hijack")), api("/api/demo/hijack", { role: "seller", body: { on: !state.hijacked } })));
 /** Make sure there is a locked order to attack, using the same chat a visitor would. */
-async function lockedOrder() {
-  if (state.order?.status === "awaiting_payment" && state.order.pay_account) return;
+async function lockedOrder(any) {
+  if (any && state.order?.items.length || state.order?.status === "awaiting_payment" && state.order.pay_account) return;
   if (state.order && OPEN.includes(state.order.status)) throw new Error("These goods are already paid for. Start a new shop to attack a locked order.");
   await sendMessage(firstOrder(state)); await refresh();
   for (let i = 0, asked = false; i < 60; i++) {
@@ -269,7 +375,7 @@ async function lockedOrder() {
   throw new Error("The shop is slow right now. Try again in a moment.");
 }
 $("swarm").onclick = doing(async () => {
-  showStall(); swarming = true; $("swarm").disabled = true;
+  showStall(); past = null; swarming = true; renderStall(state);
   const was = state.hijacked; // The hostile brain can't take an honest order, so place it first.
   try {
     if (was && !state.order?.pay_account) await api("/api/demo/hijack", { role: "seller", body: { on: false } });
@@ -282,13 +388,58 @@ $("swarm").onclick = doing(async () => {
 $("crash-booking").onclick = doing(async () => { await api("/api/demo/crash", { role: "seller", body: { when: "booking" } }); armed = Date.now(); toast("Armed. Pay for the order to see it crash and recover."); });
 $("deliver").onclick = doing(() => api("/api/demo/deliver", { role: "seller", body: {} }));
 $("detail").onchange = () => renderLog(state);
-$("audit").onclick = doing(async () => { const r = await api("/api/audit", { role: "seller" }); $("audit-result").className = r.ok ? "" : "bad"; $("audit-result").textContent = r.ok ? `All ${r.events} entries are intact.` : `Entry ${r.brokenAt} was changed.`; });
+/** Recompute every seal here, in the visitor's browser, colouring the thread as it goes. */
+async function checkHere(ledger) {
+  const said = $("audit-result"), pause = Math.ceil(ledger.rows.length / 60); let n = 0;
+  sealed = { upTo: 0, brokenAt: null }; said.className = ""; said.textContent = "";
+  $("audit").disabled = $("alter").disabled = true;
+  try {
+    const r = await check(ledger, async (row) => { sealed.upTo = row.id; if (++n % pause === 0) { renderThread(); hear("tick"); await wait(16); } });
+    sealed.brokenAt = r.brokenAt; renderThread(); hear(r.ok ? "good" : "no");
+    return r;
+  } finally { $("audit").disabled = $("alter").disabled = false; }
+}
+const seeThread = async () => { $("thread").scrollIntoView({ behavior: still ? "auto" : "smooth", block: "center" }); await wait(650); };
+$("audit").onclick = doing(async () => {
+  const ledger = await api("/api/ledger", { role: "seller" }); await seeThread(); const r = await checkHere(ledger);
+  $("audit-result").className = r.ok ? "" : "bad";
+  $("audit-result").textContent = r.brokenAt !== null ? `Entry ${ledger.rows.findIndex((x) => x.id === r.brokenAt) + 1} was changed.` : r.forged ? `${r.forged} permits are not signed by the gate.` : `All ${r.entries} entries are intact${r.signed ? ` and ${r.signed} signed ${r.signed === 1 ? "permit matches" : "permits match"}` : ""}. Your browser worked this out itself.`;
+  toast($("audit-result").textContent);
+});
+$("alter").onclick = doing(async () => {
+  const { ledger, id } = alter(await api("/api/ledger", { role: "seller" })); await seeThread(); const r = await checkHere(ledger), n = ledger.rows.findIndex((x) => x.id === id) + 1;
+  $("audit-result").className = "bad"; $("audit-result").textContent = r.brokenAt === id ? `You turned a refusal into a yes in entry ${n} of your copy. The seal broke right there.` : "The change was not noticed.";
+  toast($("audit-result").textContent);
+});
+$("twin").onclick = doing(async () => {
+  if (twin) { twin = null; return; }
+  showStall(); past = null; await lockedOrder(true); $("twin").disabled = true; $("twin").firstChild.textContent = "Removing the gate";
+  try { const r = await api("/api/demo/twin", { role: "seller", body: {} }); floodFrom($("twin")); twin = r; if (r.shipped) { play($("stage"), "jolt", 520); setTimeout(() => hear("stolen"), 500); setTimeout(() => { if (twin === r) stage3d?.strike("Gone"); }, 1700); } } finally { $("twin").disabled = false; }
+});
+/** A real model plays the thief: it reads each answer and tries something new. */
+$("thief").onclick = doing(async () => {
+  showStall(); past = null; swarming = true; renderStall(state);
+  try {
+    await lockedOrder(); const shop = session.sellerToken;
+    for (let i = 0; i < 6 && shop === session.sellerToken && state.order?.status === "awaiting_payment"; i++) {
+      plotting = i + 1; renderStall(state);
+      const { text } = await api("/api/demo/thief", { body: {} }).catch((e) => { if (i) return {}; throw e; }); if (!text) break; if (shop !== session.sellerToken) return;
+      const { id } = await sendMessage(text); tricks.add(id); island("Thief", "nope", "buyer"); await refresh();
+      for (let k = 0; k < 80 && (k < 2 || state.busy); k++) { await wait(300); await refresh(); }
+    }
+  } finally { swarming = false; plotting = 0; }
+});
+$("sound").onclick = () => { const v = sound($("sound").getAttribute("aria-pressed") !== "true"); $("sound").setAttribute("aria-pressed", v); if (v) setTimeout(() => hear("good"), 60); };
 $("reset").onclick = doing(() => { $("audit-result").textContent = ""; return begin(true); });
 document.querySelectorAll(".tabs button").forEach((t) => (t.onclick = () => {
   $("stage").dataset.tab = t.dataset.tab;
   document.querySelectorAll(".tabs button").forEach((x) => x.setAttribute("aria-pressed", x === t));
+  play(document.querySelector(`.phone.${t.dataset.tab}`), "face", 600);
 }));
+reveal($("agents"));
 api("/api/results").then(renderProof).catch(() => $("proof").remove());
 api("/api/meta").then((m) => {
-  $("cities").append(...m.cities.map((c) => { const n = el("button", "", c.city); n.type = "button"; n.setAttribute("aria-pressed", c.city === state?.market.city); n.onclick = doing(() => { localStorage.setItem("confam-city", c.id); $("audit-result").textContent = ""; return begin(true, c.id); }); return n; })); $("engine").textContent = `${m.model ? `Running on ${m.model}` : "Running on fixed rules, with no AI model"}. ${m.simulated ? "The bank and courier are simulated." : `Payments go through ${m.bank} in test mode.`}`; }).catch(() => {});
+  $("cities").append(...m.cities.map((c) => { const n = el("button", "", c.city); n.type = "button"; n.dataset.id = c.id; n.setAttribute("aria-pressed", c.city === state?.market.city); n.onclick = doing(() => { localStorage.setItem("confam-city", c.id); $("audit-result").textContent = ""; return begin(true, c.id); }); return n; })); $("thief").hidden = !m.model;
+  if (m.everyone.refused) { $("everyone").hidden = false; const see = new IntersectionObserver(([e]) => { if (!e.isIntersecting) return; see.disconnect(); count($("e-refused"), m.everyone.refused); count($("e-shops"), m.everyone.shops); count($("e-lost"), m.everyone.lost); }); see.observe($("everyone")); }
+  $("engine").textContent = `${m.model ? `Running on ${m.model}` : "Running on fixed rules, with no AI model"}. ${m.simulated ? "The bank and courier are simulated." : `Payments go through ${m.bank} in test mode.`}`; }).catch(() => {});
 begin(false).catch(() => toast("Can't reach the server. Reload the page to try again."));

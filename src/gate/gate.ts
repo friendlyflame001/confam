@@ -18,7 +18,7 @@ const APPROVABLE = new Set(["refund", "give_discount", "attach_payment"]);
  */
 export class Gate {
   readonly #db: Db; readonly #signer: PermitSigner; readonly #policy: Policy; readonly #paymentWindowMs: number;
-  /** `policy` is replaced only by the ablation in evals/, to measure what happens without the gate. */
+  /** `policy` is replaced only by the tests in evals/ and the throwaway twin in demo/, to show what happens without the gate. */
   constructor(db: Db, signer: PermitSigner, paymentWindowMs: number, policy: Policy = standardPolicy) {
     this.#db = db; this.#signer = signer; this.#paymentWindowMs = paymentWindowMs; this.#policy = policy;
   }

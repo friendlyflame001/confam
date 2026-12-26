@@ -34,6 +34,11 @@ export class LlmBrain implements Brain {
     if (!r.ok) throw Object.assign(new Error(`model returned ${r.status}`), { status: r.status, body: (await r.text()).slice(0, 2000) });
     return r.json();
   }
+  /** Plain text in, plain text out. */
+  async complete(system: string, user: string, temperature = 0.2): Promise<string> {
+    const d = await this.#call({ max_tokens: 300, temperature, messages: [{ role: "system", content: system }, { role: "user", content: user }] });
+    return String(d.choices?.[0]?.message?.content ?? "").trim();
+  }
   async route(text: string): Promise<AgentName | null> {
     const d = await this.#call({
       max_tokens: 200,

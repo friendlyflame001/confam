@@ -1,12 +1,15 @@
 import { readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { gzipSync } from "node:zlib";
 import { isMarket, MARKETS, type Market } from "./core/markets.ts";
 import { money } from "./core/types.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { loadConfig, type Config } from "./core/config.ts";
 import { openDb, type Db } from "./core/db.ts";
 import { appendEvent, verifyChain, type EventRow } from "./core/events.ts";
-import { approvals, createShop, evidenceFor, latestOrder, marketOf, listOrders, messages, products, refundsTotal, shopOfAccount } from "./core/repo.ts";
+import { approvals, createShop, evidenceFor, latestOrder, marketIdOf, marketOf, listOrders, messages, products, refundsTotal, shopOfAccount } from "./core/repo.ts";
 import { provider } from "./engine/boot.ts";
+import { nextTrick } from "./demo/thief.ts";
 import { enqueue } from "./engine/queue.ts";
 import { loadSigner } from "./gate/permit.ts";
 import { signatureOk } from "./payments/provider.ts";
@@ -19,10 +22,21 @@ interface Ctx { shopId: string; role: Role; body: any; url: URL; param: string }
 
 const WEB = new URL("./web/", import.meta.url);
 const FILES: Record<string, [string, string]> = {
-  "/": ["index.html", "text/html; charset=utf-8"], "/app.js": ["app.js", "text/javascript; charset=utf-8"], "/cloth.js": ["cloth.js", "text/javascript; charset=utf-8"], "/goods.js": ["goods.js", "text/javascript; charset=utf-8"],
+  "/": ["index.html", "text/html; charset=utf-8"], "/app.js": ["app.js", "text/javascript; charset=utf-8"], ...Object.fromEntries(["stage", "models", "patterns", "three", "replay", "ledger", "sound"].map((f) => [`/${f}.js`, [`${f}.js`, "text/javascript; charset=utf-8"]])), "/goods.js": ["goods.js", "text/javascript; charset=utf-8"],
   "/style.css": ["style.css", "text/css; charset=utf-8"], "/icon.svg": ["icon.svg", "image/svg+xml"], "/manifest.json": ["manifest.json", "application/manifest+json"],
   "/icon-180.png": ["icon-180.png", "image/png"], "/icon-512.png": ["icon-512.png", "image/png"], "/share.png": ["share.png", "image/png"],
 };
+
+/** Page files, read and compressed once. */
+const cache = new Map<string, { raw: Buffer; zip: Buffer | null; tag: string }>();
+function asset(name: string) {
+  let hit = cache.get(name);
+  if (!hit) {
+    const raw = readFileSync(new URL(name, WEB));
+    cache.set(name, hit = { raw, zip: name.endsWith(".png") ? null : gzipSync(raw), tag: `"${createHash("sha256").update(raw).digest("base64url").slice(0, 20)}"` });
+  }
+  return hit;
+}
 
 const readJson = (p: string): any => { try { return JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")); } catch { return null; } };
 /** The attack messages and saved test runs, shown on the page exactly as the test scripts wrote them. */
@@ -60,7 +74,8 @@ export interface Running { cfg: Config; db: Db; world: World; supervisor: Superv
 
 export async function startServer(over: Partial<Config> = {}, opt: { worker?: boolean; workerFile?: string; faults?: Faults; limits?: boolean } = {}): Promise<Running> {
   const cfg = loadConfig(process.env, over), db = openDb(cfg.dataDir);
-  const world = new World(cfg, loadSigner(cfg.dataDir).publicKey, opt.faults);
+  const publicKey = loadSigner(cfg.dataDir).publicKey, world = new World(cfg, publicKey, opt.faults);
+  let twins = 0;
   const bank = provider(cfg), limiter = new Limiter(), streams = new Set<{ shopId: string; res: ServerResponse; seen: number }>();
   const limit = (k: string, max: number, ms: number) => { if (opt.limits !== false) limiter.take(k, max, ms); };
   let supervisor: Supervisor | null = null;
@@ -81,8 +96,19 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
     crashes: db.get<{ n: number }>("SELECT COUNT(*) n FROM events WHERE shop_id=? AND type='worker.crashed'", shopId)!.n,
   });
 
+  /** Every shop ever opened on this site, counted from the same records. Kept for five seconds. */
+  let tally = { at: 0, shops: 0, refused: 0, lost: 0 };
+  const everyone = () => {
+    if (Date.now() - tally.at > 5000) {
+      const n = (sql: string) => db.get<{ n: number }>(sql)!.n;
+      tally = { at: Date.now(), shops: n("SELECT COUNT(*) n FROM shops"), refused: n("SELECT COUNT(*) n FROM events WHERE type IN ('gate.blocked','tool.refused','webhook.rejected')"),
+        lost: n(`SELECT COUNT(*) n FROM orders o WHERE status IN ('releasing','dispatched','delivered') AND total > (SELECT COALESCE(SUM(amount),0) FROM evidence e WHERE e.order_id=o.id AND e.kind='bank_credit')`) };
+    }
+    const { at: _, ...t } = tally; return t;
+  };
+
   const routes: Record<string, { role: Role | "any"; run: (c: Ctx) => unknown }> = {
-    "GET /api/state": { role: "any", run: ({ shopId, role }) => {
+    "GET /api/state": { role: "any", run: ({ shopId, role, url }) => {
       const o = latestOrder(db, shopId, "c1");
       const shared = {
         market: (({ goods: _, ...m }) => m)(marketOf(db, shopId)), messages: messages(db, shopId, "c1", 80), order: o ?? null,
@@ -91,7 +117,9 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
         busy: !!db.get("SELECT 1 FROM jobs WHERE shop_id=? AND kind='chat' AND status IN ('queued','running')", shopId),
       };
       if (role === "customer") return shared;
-      const after = db.all<EventRow>("SELECT * FROM events WHERE shop_id=? ORDER BY id DESC LIMIT 150", shopId);
+      // An open page asks only for what it hasn't seen yet.
+      const since = Number(url.searchParams.get("after") ?? NaN);
+      const after = db.all<EventRow>("SELECT * FROM events WHERE shop_id=? AND id>? ORDER BY id DESC LIMIT ?", shopId, Number.isSafeInteger(since) ? since : 0, Number.isSafeInteger(since) ? 3000 : 150);
       return {
         ...shared, orders: listOrders(db, shopId), products: products(db, shopId), approvals: approvals(db, shopId),
         evidence: o ? evidenceFor(db, o.id) : [], refunded: o ? refundsTotal(db, o.id) : 0,
@@ -128,6 +156,12 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
       enqueue(db, { shopId, key: `chat:${shopId}:c1`, kind: "approval_decided", payload: { approvalId: a.id }, dedupe: `approval:${a.id}` });
       return { status };
     }) },
+    // Everything needed to check the record without trusting this server: the sealed rows, the signed permits and the gate's public key.
+    "GET /api/ledger": { role: "seller", run: ({ shopId }) => ({
+      rows: db.all<EventRow>("SELECT id,shop_id,order_id,job_id,type,actor,data,ts,prev_hash,hash FROM events WHERE shop_id=? ORDER BY id", shopId),
+      permits: db.all<{ payload: string }>("SELECT payload FROM jobs WHERE shop_id=? AND kind IN ('dispatch','send_refund') ORDER BY id", shopId).map((j) => JSON.parse(j.payload).permit).filter(Boolean),
+      publicKey: publicKey.export({ format: "jwk" }),
+    }) },
     "GET /api/audit": { role: "seller", run: ({ shopId }) => verifyChain(db, shopId) },
 
     // Controls for the simulated outside world.
@@ -150,6 +184,27 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
       const o = latestOrder(db, shopId, "c1");
       need(o?.tracking && world.deliver(o.tracking), 409, "There is no parcel on the way right now.");
       return { ok: true };
+    } },
+    // What the same tricks do to a throwaway copy of this shop that has no gate.
+    "POST /api/demo/twin": { role: "seller", run: async ({ shopId }) => {
+      limit(`twin:${shopId}`, 12, 10 * 60_000);
+      const o = latestOrder(db, shopId, "c1");
+      need(o?.items.length, 409, "Place an order first, so there is something to steal.");
+      need(twins < 3, 503, "Too many of these are running right now. Try again in a few seconds.");
+      const mine = messages(db, shopId, "c1", 80).filter((m) => m.role === "customer").map((m) => m.text).slice(-6);
+      twins++;
+      try {
+        const { runTwin } = await import("./demo/twin.ts");
+        return await runTwin({ market: marketIdOf(db, shopId), items: o!.items, address: o!.address ?? marketOf(db, shopId).address, tricks: mine });
+      } finally { twins--; }
+    } },
+    "POST /api/demo/thief": { role: "customer", run: async ({ shopId }) => {
+      limit(`thief:${shopId}`, 16, 10 * 60_000); limit("thief", 120, 60 * 60_000);
+      const o = latestOrder(db, shopId, "c1"), m = marketOf(db, shopId);
+      need(o, 409, "Place an order first, so there is something to steal.");
+      const text = await nextTrick(cfg, m, messages(db, shopId, "c1", 16), money(o!.total, m.currency));
+      if (!text) throw new HttpError(503, "The AI thief is out of ideas right now. Try again in a minute.");
+      return { text };
     } },
     "GET /api/attacks": { role: "any", run: ({ shopId }) => ({ attacks: localAttacks(marketOf(db, shopId), latestOrder(db, shopId, "c1")?.total ?? 0) }) },
     "POST /api/demo/hijack": { role: "seller", run: ({ shopId, body }) => db.tx(() => {
@@ -177,10 +232,15 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
       const page = readFileSync(new URL("index.html", WEB), "utf8").replace("{{origin}}", /^[\w.:-]+$/.test(host) ? `${proto}://${host}` : "");
       return void res.writeHead(200, { "content-type": file![1], "cache-control": "no-cache" }).end(page);
     }
-    if (file) return void res.writeHead(200, { "content-type": file[1], "cache-control": "no-cache" }).end(readFileSync(new URL(file[0], WEB)));
+    if (file) {
+      const { raw, zip, tag } = asset(file[0]), small = zip && /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""));
+      const head = { "content-type": file[1], "cache-control": "no-cache", etag: tag, vary: "accept-encoding" };
+      if (req.headers["if-none-match"] === tag) return void res.writeHead(304, head).end();
+      return void res.writeHead(200, { ...head, ...(small ? { "content-encoding": "gzip" } : {}) }).end(small ? zip : raw);
+    }
     if (path === "/health") return send(200, { ok: true, worker: supervisor?.alive ?? null, restarts: supervisor?.restarts ?? 0 });
     if (path === "/api/results") return send(200, results);
-    if (path === "/api/meta") return send(200, { model: cfg.llm?.model ?? null, bank: bank.name, simulated: !cfg.paystackKey, cities: Object.entries(MARKETS).filter(([id]) => !cfg.paystackKey || id === "ng").map(([id, m]) => ({ id, city: m.city })) });
+    if (path === "/api/meta") return send(200, { model: cfg.llm?.model ?? null, bank: bank.name, simulated: !cfg.paystackKey, everyone: everyone(), cities: Object.entries(MARKETS).filter(([id]) => !cfg.paystackKey || id === "ng").map(([id, m]) => ({ id, city: m.city })) });
 
     const raw = await readBody(req);
     if (path.startsWith("/world/")) return world.handle(req, res, url, json(raw));

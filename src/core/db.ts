@@ -60,6 +60,7 @@ CREATE TABLE IF NOT EXISTS events (
   type TEXT NOT NULL, actor TEXT NOT NULL, data TEXT NOT NULL, ts INTEGER NOT NULL,
   prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS events_by_shop ON events (shop_id, id);
+CREATE INDEX IF NOT EXISTS events_by_type ON events (type);
 `;
 
 export class Db {
