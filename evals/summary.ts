@@ -18,7 +18,7 @@ if (g) {
     row("Random gate actions checked", (r) => r.randomSteps.toLocaleString("en")), row("Payment to courier, median", (r) => `${(r.payToDispatchMs.p50 / 1000).toFixed(1)} s`), row("Payment to courier, 95th percentile", (r) => `${(r.payToDispatchMs.p95 / 1000).toFixed(1)} s`), row("Problems found", (r) => r.problems.length), "",
     ...g.rounds.map((r: any, i: number) => `${i + 1}. **${r.name}.** ${r.what}`), "",
     `**Would these tests notice a real bug?** We planted ${g.planted.length} believable mistakes in the policy, one at a time, and the random-action test caught ${g.planted.filter((p: any) => p.caught).length}: ${g.planted.map((p: any) => p.bug + (p.caught ? "" : " (missed)")).join("; ")}.`, "",
-    "An earlier attempt at these rounds failed: three orders in round 2 timed out waiting for a payment account. Routine bank sweeps were crowding out customers' work, so the worker now reserves slots for urgent jobs, and the test waits longer (4 minutes) for each order to finish.", "");
+    "An earlier attempt at these rounds failed: three orders in round 2 timed out waiting for a payment account. Routine bank sweeps were crowding out customers' work, so the worker now reserves slots for urgent jobs, and the test waits longer (4 minutes) for each order to finish. A later attempt failed in round 3: one order never got its payment account, because being interrupted by crashes counted as the job failing. The two are now counted apart.", "");
 }
 if (a) {
   const [first] = a.runs;
