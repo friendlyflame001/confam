@@ -70,6 +70,7 @@ export function makeStreet() {
 
     // Something hangs across the street in every city.
     for (const [z, up, sag] of [[-250, 1.06, 62], [-520, 1.0, 74], [-900, .98, 80], [-1300, .98, 84]]) {
+      if (z > -600 && p.strand !== "bulbs") continue; // Flags and flowers this close would sit right behind the headline.
       const n = Math.max(9, Math.round(half / 21)), y0 = foot + H * up + 128 * unit + 60, at = (k) => { const u = (k / n) * 2 - 1; return [u * half, y0 - sag * (1 - u * u), z]; };
       const wire = new T.Mesh(own(new T.TubeGeometry(new T.CatmullRomCurve3(Array.from({ length: n + 1 }, (_, k) => new T.Vector3(...at(k)))), 40, 1.1, 4)), flat("#0f1236")); group.add(wire);
       if (p.strand === "marigold") {
