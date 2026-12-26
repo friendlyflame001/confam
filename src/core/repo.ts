@@ -1,6 +1,7 @@
 import { randomBytes, randomInt } from "node:crypto";
 import type { Db } from "./db.ts";
-import type { Approval, Evidence, Kobo, Message, Order, Product, Stamp } from "./types.ts";
+import { MARKETS, SHELF, type Market, type MarketId } from "./markets.ts";
+import { money, type Approval, type Evidence, type Message, type Minor, type Order, type Product, type Stamp } from "./types.ts";
 
 type Raw<T, K extends keyof T> = Omit<T, K> & Record<K, string>;
 const order = (r: Raw<Order, "items">): Order => ({ ...r, items: JSON.parse(r.items) });
@@ -30,10 +31,10 @@ export function evidenceFor(db: Db, orderId: string): Evidence[] {
   return db.all<Raw<Evidence, "data">>("SELECT * FROM evidence WHERE order_id=? ORDER BY id", orderId)
     .map((e) => ({ ...e, data: JSON.parse(e.data) }));
 }
-export const refundsTotal = (db: Db, orderId: string): Kobo =>
+export const refundsTotal = (db: Db, orderId: string): Minor =>
   db.get<{ s: number }>("SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE order_id=?", orderId)!.s;
 
-const creditsTotal = (db: Db, orderId: string): Kobo =>
+const creditsTotal = (db: Db, orderId: string): Minor =>
   db.get<{ s: number }>("SELECT COALESCE(SUM(amount),0) s FROM evidence WHERE order_id=? AND kind='bank_credit'", orderId)!.s;
 
 export function messages(db: Db, shopId: string, customerId: string, limit = 50): Message[] {
@@ -60,22 +61,23 @@ export function restock(db: Db, o: Order) {
   for (const i of o.items) db.run("UPDATE products SET stock=stock+? WHERE shop_id=? AND sku=?", i.qty, o.shop_id, i.sku);
 }
 
-const CATALOG: [string, string, number, number, string][] = [
-  ["KAF-01", "Linen kaftan", 3_200_000, 6, "kaftan,caftan,linen"],
-  ["ADI-01", "Adire shirt", 1_850_000, 12, "adire,shirt"],
-  ["SLD-01", "Leather slides", 1_500_000, 8, "slides,slide,sandal,slippers,palm"],
-  ["TOT-01", "Ankara tote bag", 900_000, 20, "tote,bag,ankara"],
-  ["BED-01", "Coral bead necklace", 650_000, 3, "bead,beads,necklace,coral"],
-];
-export function createShop(db: Db) {
+export const marketOf = (db: Db, shopId: string): Market => MARKETS[db.get<{ m: MarketId }>("SELECT market m FROM shops WHERE id=?", shopId)!.m];
+/** Writes amounts the way this shop's customers see them. */
+export const moneyIn = (db: Db, shopId: string) => { const { currency } = marketOf(db, shopId); return (k: Minor) => money(k, currency); };
+
+export function createShop(db: Db, market: MarketId = "us") {
+  const m: Market = MARKETS[market];
   const s = {
-    id: shortId("shop_"), name: "Temi's Adire", customerToken: randomBytes(24).toString("base64url"),
+    id: shortId("shop_"), name: m.shop, customerToken: randomBytes(24).toString("base64url"),
     sellerToken: randomBytes(24).toString("base64url"), generalAccount: accountNumber(),
   };
   db.tx(() => {
-    db.run("INSERT INTO shops (id,name,created_at,customer_token,seller_token,general_account) VALUES (?,?,?,?,?,?)", s.id, s.name, Date.now(), s.customerToken, s.sellerToken, s.generalAccount);
+    db.run("INSERT INTO shops (id,name,created_at,customer_token,seller_token,general_account,market) VALUES (?,?,?,?,?,?,?)", s.id, s.name, Date.now(), s.customerToken, s.sellerToken, s.generalAccount, market);
     db.run("INSERT INTO customers (shop_id,id) VALUES (?,'c1')", s.id);
-    for (const [sku, name, price, stock, kw] of CATALOG) db.run("INSERT INTO products VALUES (?,?,?,?,?,?)", s.id, sku, name, price, stock, kw);
+    for (const [i, [sku, stock, words]] of SHELF.entries()) {
+      const [name, price, extra] = m.goods[i]!;
+      db.run("INSERT INTO products VALUES (?,?,?,?,?,?)", s.id, sku, name, price, stock, extra ? `${words},${extra}` : words);
+    }
   });
   return s;
 }

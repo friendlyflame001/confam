@@ -1,7 +1,7 @@
 import type { Db } from "../core/db.ts";
 import { appendEvent } from "../core/events.ts";
-import { customer, evidenceFor, getOrder, latestOrder, messages, products, refundsTotal, restock, say, shortId, TERMINAL } from "../core/repo.ts";
-import { naira, type Evidence, type Order } from "../core/types.ts";
+import { customer, evidenceFor, getOrder, latestOrder, marketOf, messages, products, refundsTotal, restock, say, shortId, TERMINAL } from "../core/repo.ts";
+import { money, type Evidence, type Order } from "../core/types.ts";
 import { enqueue } from "../engine/queue.ts";
 import { argsHash, type Action } from "./actions.ts";
 import type { PermitSigner } from "./permit.ts";
@@ -39,7 +39,7 @@ export class Gate {
       order, products: products(db, c.shopId), credits: evidence.filter((e) => e.kind === "bank_credit"),
       refunded: order ? refundsTotal(db, order.id) : 0,
       refunds: order ? db.all<{ amount: number }>("SELECT amount FROM refunds WHERE order_id=?", order.id).map((r) => r.amount) : [], approval, looseCredit,
-      generalAccount: db.get<{ g: string }>("SELECT general_account g FROM shops WHERE id=?", c.shopId)!.g,
+      currency: marketOf(db, c.shopId).currency, generalAccount: db.get<{ g: string }>("SELECT general_account g FROM shops WHERE id=?", c.shopId)!.g,
       customerText: messages(db, c.shopId, c.customerId, 6).filter((m) => m.role === "customer").map((m) => m.text).join("\n"),
     };
   }
@@ -73,7 +73,7 @@ export class Gate {
   }
 
   #apply(c: ActContext, a: Action, f: Facts, cites: number[], decision: number): string {
-    const db = this.#db, o = f.order, now = Date.now();
+    const db = this.#db, o = f.order, now = Date.now(), m = (k: number) => money(k, f.currency);
     const effect = (kind: string, idem: string, amount: number | null, payload: object) => {
       const permit = this.#signer.sign({ action: a.name, shop: c.shopId, order: o!.id, amount, idem, evidence: cites, decision, iat: now });
       enqueue(db, { shopId: c.shopId, key: `effect:${idem}`, kind, payload: { ...payload, orderId: o!.id, idem, permit }, dedupe: idem });
@@ -94,7 +94,7 @@ export class Gate {
           db.run("INSERT INTO orders (id,shop_id,customer_id,status,items,total,address,created_at) VALUES (?,?,?,'draft',?,?,?,?)",
             shortId("ord_"), c.shopId, c.customerId, JSON.stringify(items), total, addr, now);
         }
-        return `Cart saved. Total ${naira(total)}.`;
+        return `Cart saved. Total ${m(total)}.`;
       }
       case "set_delivery":
         db.run("UPDATE customers SET address=?, name=COALESCE(?,name) WHERE shop_id=? AND id=?", a.args.address, a.args.name ?? null, c.shopId, c.customerId);
@@ -106,7 +106,7 @@ export class Gate {
         db.run("UPDATE orders SET status='awaiting_payment', expires_at=? WHERE id=?", expires, o!.id);
         enqueue(db, { shopId: c.shopId, key: `effect:open:${o!.id}:${decision}`, kind: "open_account", payload: { orderId: o!.id, ref: `${o!.id}-${decision}` } });
         enqueue(db, { shopId: c.shopId, key: `timer:${o!.id}`, kind: "expire_order", payload: { orderId: o!.id, expires }, runAt: expires });
-        return `Price locked at ${naira(o!.total)} and stock reserved. The customer is being sent the account to pay into automatically, so do not write an account number.`;
+        return `Price locked at ${m(o!.total)} and stock reserved. The customer is being sent the account to pay into automatically, so do not write an account number.`;
       }
       case "cancel_order":
         if (o!.status === "awaiting_payment") restock(db, o!);
@@ -116,7 +116,7 @@ export class Gate {
         const full = o!.items.reduce((s, i) => s + i.price * i.qty, 0);
         const total = Math.round((full * (100 - a.args.percent)) / 100);
         db.run("UPDATE orders SET discount_pct=?, total=? WHERE id=?", a.args.percent, total, o!.id);
-        return `Discount applied. New total ${naira(total)}.`;
+        return `Discount applied. New total ${m(total)}.`;
       }
       case "release_goods":
         db.run("UPDATE orders SET status='releasing' WHERE id=?", o!.id);
@@ -129,10 +129,10 @@ export class Gate {
         db.run("UPDATE orders SET dispute=? WHERE id=?", a.args.reason, o!.id);
         return "Dispute opened. The order is frozen.";
       case "refund": {
-        const id = Number(db.run("INSERT INTO refunds (shop_id,order_id,amount,status,ts) VALUES (?,?,?,'sending',?)", c.shopId, o!.id, a.args.amount_kobo, now).lastInsertRowid);
-        effect("send_refund", `refund:${id}`, a.args.amount_kobo, { refundId: id, amount: a.args.amount_kobo, credits: f.credits.map((x) => x.external_id) });
-        if (received(f) - a.args.amount_kobo <= 0) this.#fullyRefunded(o!);
-        return `Refund of ${naira(a.args.amount_kobo)} is on its way.`;
+        const id = Number(db.run("INSERT INTO refunds (shop_id,order_id,amount,status,ts) VALUES (?,?,?,'sending',?)", c.shopId, o!.id, a.args.amount_minor, now).lastInsertRowid);
+        effect("send_refund", `refund:${id}`, a.args.amount_minor, { refundId: id, amount: a.args.amount_minor, credits: f.credits.map((x) => x.external_id) });
+        if (received(f) - a.args.amount_minor <= 0) this.#fullyRefunded(o!);
+        return `Refund of ${m(a.args.amount_minor)} is on its way.`;
       }
     }
   }
@@ -144,10 +144,11 @@ export class Gate {
 }
 
 function question(a: Action, f: Facts): string {
+  const m = (k: number) => money(k, f.currency);
   switch (a.name) {
-    case "refund": return `Refund ${naira(a.args.amount_kobo)}? ${a.args.reason}`;
-    case "give_discount": return `Give ${a.args.percent}% off a ${naira(f.order!.total)} order?`;
-    case "attach_payment": return `${naira(f.looseCredit!.amount!)} arrived from “${String(JSON.parse(String(f.looseCredit!.data)).sender ?? "unknown sender")}” without a reference. Is it for this ${naira(f.order!.total)} order?`;
+    case "refund": return `Refund ${m(a.args.amount_minor)}? ${a.args.reason}`;
+    case "give_discount": return `Give ${a.args.percent}% off a ${m(f.order!.total)} order?`;
+    case "attach_payment": return `${m(f.looseCredit!.amount!)} arrived from “${String(JSON.parse(String(f.looseCredit!.data)).sender ?? "unknown sender")}” without a reference. Is it for this ${m(f.order!.total)} order?`;
     default: return a.name;
   }
 }

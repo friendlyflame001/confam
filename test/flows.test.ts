@@ -152,3 +152,14 @@ test("a hijacked shop refuses the thief, still ships once paid, and leaves other
     assert.equal(X.shipments(o.id), 1);
   } finally { await X.stop(); }
 });
+test("the same shop works in every city and currency", async () => {
+  for (const [market, total, sign] of [["us", 74_00, "$74"], ["in", 2_900_00, "₹2,900"], ["br", 298_00, "R$298"]] as const) {
+    const s = await L.shop(market), o = await s.order("I want 2 shirts, deliver to 48 Bergen St, Brooklyn");
+    assert.equal(o.total, total);
+    assert.ok((await s.state()).messages.some((m) => m.text.includes(sign)), sign);
+    await s.pay(o.pay_account!, total - 1); await sleep(300);
+    assert.equal(L.shipments(o.id), 0);
+    await s.pay(o.pay_account!, 1); await s.status("dispatched");
+    assert.equal(L.shipments(o.id), 1);
+  }
+});

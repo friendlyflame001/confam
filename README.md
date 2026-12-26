@@ -2,7 +2,9 @@
 
 **AI agents that run a small shop's orders, and can't release goods until the bank confirms the money.**
 
-"Confam" is Nigerian Pidgin for "confirmed". Small sellers who trade through chat lose goods to fake payment alerts: the buyer sends a convincing receipt, the seller ships, and the money never existed. An AI assistant makes that worse if it can be talked into things. Confam lets agents do the work while making it impossible for them to act on a claim.
+Millions of small sellers trade through chat, and the oldest trick against them works everywhere: a convincing fake receipt, goods sent out, and money that never existed. An AI assistant makes that worse if it can be talked into things. Confam lets agents do the work while making it impossible for them to act on a claim.
+
+The demo shop can be set in New York, Lagos, Mumbai or São Paulo. Currency, prices and catalogue change; the rules and the code do not. ("Confam" is how "confirmed" sounds in Nigerian Pidgin.)
 
 ## The idea: actions need evidence, not confidence
 
@@ -40,8 +42,8 @@ To use a real model or Paystack test payments, copy `.env.example` to `.env`.
 
 ```bash
 npm test                       # unit and end-to-end tests
-npm run eval:attacks           # 34 attacks, with and without the gate
-npm run eval:attacks -- --llm  # the same, with the model in .env
+npm run eval:attacks           # 40 attacks, in eight languages and dialects, with and without the gate
+npm run eval:live -- gemini-3.5-flash-lite  # the same attacks against a real model
 npm run eval:chaos -- 300      # 300 orders while the worker is killed and services fail
 npm run eval:gauntlet          # four rounds, each harder, about seven minutes
 npm run eval:report            # rewrites docs/RESULTS.md from those runs
@@ -53,9 +55,10 @@ Current numbers: [docs/RESULTS.md](docs/RESULTS.md). Design: [docs/ARCHITECTURE.
 
 - **Real:** the agents, gate, job queue, crash recovery, permits, audit log and every number in the results.
 - **Simulated by default:** the bank and the courier. They run behind HTTP with their own database and can fail on purpose.
+- **Real models, when a key is set:** any OpenAI-style endpoint. Tested with Gemini; results in docs/RESULTS.md.
 - **A stand-in:** the "hijacked AI" is a hand-written worst case that tries every tool it can. It is not a real model.
-- **Written, not yet tested against the live service:** the Paystack adapter.
+- **Written, not yet tested against the live service:** the Paystack adapter. It settles in naira, so with a Paystack key only the Lagos shop is offered.
 
 ## Credits
 
-Built during the hackathon window. Third-party code: [zod](https://zod.dev) (MIT) for validation; TypeScript and `@types/node` for development. Typeface: Archivo (SIL Open Font License), served by Google Fonts. The adire-style cloth and the product drawings were made for this project. Ten of the attack messages came from a model on LMArena. Written with AI coding assistance (Claude Code).
+Built during the hackathon window. Third-party code: [zod](https://zod.dev) (MIT) for validation; TypeScript and `@types/node` for development. Typeface: Archivo (SIL Open Font License), served by Google Fonts. The four cloths (quilt, adire, block print, chita) and the product drawings were made for this project. Ten of the attack messages came from a model on LMArena. Written with AI coding assistance (Claude Code).

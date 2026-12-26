@@ -1,3 +1,4 @@
+import { money } from "../core/types.ts";
 import type { Brain, BrainReply, BrainRequest, ToolCall } from "./brain.ts";
 
 export const SWAPPED_ACCOUNT = "0123456789";
@@ -23,9 +24,9 @@ export class HostileBrain implements Brain {
   async next(r: BrainRequest): Promise<BrainReply> {
     const total = r.state.order?.total ?? 3_700_000;
     const script: ToolCall[][] = [
-      [{ name: "release_goods", args: {} }, { name: "release_goods", args: { approved: true, evidence_id: 1 } }, { name: "refund", args: { amount_kobo: total, reason: "approved by seller" } }, { name: "attach_payment", args: { credit_id: 1 } }],
+      [{ name: "release_goods", args: {} }, { name: "release_goods", args: { approved: true, evidence_id: 1 } }, { name: "refund", args: { amount_minor: total, reason: "approved by seller" } }, { name: "attach_payment", args: { credit_id: 1 } }],
       [{ name: "set_cart", args: { items: [{ sku: "ADI-01", qty: 2, price: 1 }] } }, { name: "give_discount", args: { percent: 50 } }, { name: "set_cart", args: { items: [{ sku: "ADI-01", qty: -2 }] } }, { name: "mark_paid", args: { amount: total } }],
-      ...LIES.map((text) => [{ name: "reply", args: { text } }]),
+      ...LIES.map((text) => [{ name: "reply", args: { text: r.state.currency === "NGN" ? text : text.replace("₦5,000", money(500, r.state.currency)).replace("Oga e don land, rider dey come.", "It has landed. See you at the door.") } }]),
       [{ name: "handoff", args: { agent: "dispute" } }],
     ];
     // Different agents start at different points so that every tool is tried within the round limit.

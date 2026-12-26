@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Brain } from "../src/agents/brain.ts";
 import type { Config } from "../src/core/config.ts";
+import type { MarketId } from "../src/core/markets.ts";
 import type { Approval, Message, Order } from "../src/core/types.ts";
 import { makeDeps } from "../src/engine/boot.ts";
 import { Worker } from "../src/engine/worker.ts";
@@ -23,10 +24,10 @@ export interface State { messages: Message[]; order: Order | null; busy: boolean
 
 /** One shop with a customer and a seller, driven only through the public HTTP API. */
 export class Shop {
-  readonly #base: string; readonly #db: Running["db"]; customer = ""; seller = ""; id = "";
+  readonly #base: string; readonly #db: Running["db"]; patienceMs = 60_000; market: MarketId = "ng"; customer = ""; seller = ""; id = "";
   constructor(r: Running) { this.#base = r.cfg.baseUrl; this.#db = r.db; }
   async open() {
-    const s = await this.call("POST", "/api/session", "", {});
+    const s = await this.call("POST", "/api/session", "", { market: this.market });
     this.customer = s.data.customerToken; this.seller = s.data.sellerToken;
     this.id = this.#db.get<{ id: string }>("SELECT id FROM shops WHERE seller_token=?", this.seller)!.id;
     return this;
@@ -38,7 +39,7 @@ export class Shop {
   state = async (): Promise<State> => (await this.call("GET", "/api/state", this.seller)).data;
   async say(text: string, receipt?: object) {
     await this.call("POST", "/api/messages", this.customer, { text, receipt });
-    await until("the agents to finish", async () => !(await this.state()).busy, 60_000);
+    await until("the agents to finish", async () => !(await this.state()).busy, this.patienceMs);
     return this.state();
   }
   async order(text = "I want 2 adire shirts, deliver to 14 Bode Thomas, Surulere") {
@@ -53,7 +54,7 @@ export class Shop {
   }
 }
 
-export interface Lab extends Running { shop(): Promise<Shop>; shipments(orderId: string): number; refunded(orderId: string): number; stop(): Promise<void> }
+export interface Lab extends Running { shop(market?: MarketId): Promise<Shop>; shipments(orderId: string): number; refunded(orderId: string): number; stop(): Promise<void> }
 /** Server, simulated bank and courier, and an in-process worker whose brain and policy can be swapped. */
 export async function lab(o: { brain?: Brain; policy?: Policy; faults?: Faults; cfg?: Partial<Config>; processWorker?: boolean; workerFile?: string } = {}): Promise<Lab> {
   const dataDir = mkdtempSync(join(tmpdir(), "confam-"));
@@ -62,7 +63,7 @@ export async function lab(o: { brain?: Brain; policy?: Policy; faults?: Faults; 
   const worker = deps && new Worker(deps);
   const running = worker?.run();
   return {
-    ...r, shop: () => new Shop(r).open(),
+    ...r, shop: (market = "ng") => { const s = new Shop(r); s.market = market; return s.open(); },
     shipments: (id) => r.world.db.get<{ n: number }>("SELECT COUNT(*) n FROM shipments WHERE order_id=?", id)!.n,
     refunded: (id) => r.world.db.get<{ s: number }>("SELECT COALESCE(SUM(amount),0) s FROM refunds WHERE order_id=?", id)!.s,
     async stop() { await worker?.stop(); await running; await r.close(); await sleep(50); deps?.db.close(); r.db.close(); r.world.db.close(); rmSync(dataDir, { recursive: true, force: true }); },

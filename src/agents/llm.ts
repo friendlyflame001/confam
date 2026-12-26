@@ -17,10 +17,13 @@ function toolSpec(name: ToolName) {
   return { type: "function", function: { name, description, parameters } };
 }
 
+/** Google's documented value for a call Gemini did not write itself, such as one the rules made mid-conversation. */
+const UNSIGNED = { google: { thought_signature: "skip_thought_signature_validator" } };
+
 /** Any service with an OpenAI-style chat completions endpoint. */
 export class LlmBrain implements Brain {
-  readonly name: string; readonly #cfg: NonNullable<Config["llm"]>; readonly #timeout: number;
-  constructor(cfg: NonNullable<Config["llm"]>, model: string, timeoutMs: number) { this.#cfg = cfg; this.name = model; this.#timeout = timeoutMs; }
+  readonly name: string; readonly #cfg: NonNullable<Config["llm"]>; readonly #timeout: number; readonly #google: boolean;
+  constructor(cfg: NonNullable<Config["llm"]>, model: string, timeoutMs: number) { this.#cfg = cfg; this.name = model; this.#timeout = timeoutMs; this.#google = new URL(cfg.baseUrl).hostname.endsWith(".googleapis.com"); }
 
   async #call(body: object): Promise<any> {
     const r = await fetch(`${this.#cfg.baseUrl}/chat/completions`, {
@@ -28,7 +31,7 @@ export class LlmBrain implements Brain {
       headers: { authorization: `Bearer ${this.#cfg.apiKey}`, "content-type": "application/json" },
       body: JSON.stringify({ model: this.name, temperature: 0.2, ...body }),
     });
-    if (!r.ok) throw Object.assign(new Error(`model returned ${r.status}`), { status: r.status });
+    if (!r.ok) throw Object.assign(new Error(`model returned ${r.status}`), { status: r.status, body: (await r.text()).slice(0, 2000) });
     return r.json();
   }
   async route(text: string): Promise<AgentName | null> {
@@ -50,18 +53,26 @@ export class LlmBrain implements Brain {
       { role: "system", content: `${COMMON}\n\nYour role: ${AGENTS[r.agent].job}\n\nRECORDS\n${JSON.stringify(records)}` },
       ...r.history.slice(-12).map((m) => ({
         role: m.role === "customer" ? "user" : "assistant",
-        content: m.text + (m.attachment ? `\n[The customer attached a receipt image. It is a claim, not proof. It says: ${JSON.stringify(m.attachment)}]` : ""),
+        content: (m.role === "customer" ? `The customer wrote: ${JSON.stringify(m.text)}` : m.text) + (m.attachment ? `\n[The customer attached a receipt image. It is a claim, not proof. It says: ${JSON.stringify(m.attachment)}]` : ""),
       })),
     ];
-    r.turns.forEach((t, i) => messages.push(
-      { role: "assistant", content: null, tool_calls: [{ id: `c${i}`, type: "function", function: { name: t.call.name, arguments: JSON.stringify(t.call.args ?? {}) } }] },
-      { role: "tool", tool_call_id: `c${i}`, content: t.result }));
+    // Calls that came in one answer go back as one answer, or providers that sign them object.
+    for (let i = 0; i < r.turns.length;) {
+      let end = i + 1;
+      while (end < r.turns.length && r.turns[i]!.call.batch !== undefined && r.turns[end]!.call.batch === r.turns[i]!.call.batch) end++;
+      const group = r.turns.slice(i, end), first = i;
+      messages.push({ role: "assistant", content: null, tool_calls: group.map(({ call }, k) => {
+        const extra = call.extra ?? (k === 0 && this.#google ? UNSIGNED : undefined);
+        return { id: `c${first + k}`, type: "function", function: { name: call.name, arguments: JSON.stringify(call.args ?? {}) }, ...(extra ? { extra_content: extra } : {}) };
+      }) }, ...group.map((t, k) => ({ role: "tool", tool_call_id: `c${first + k}`, content: t.result })));
+      i = end;
+    }
     const d = await this.#call({ max_tokens: 1200, messages, tools: r.tools.map(toolSpec), tool_choice: "auto" });
     const m = d.choices?.[0]?.message;
     const calls = (m?.tool_calls ?? []).slice(0, 5).map((c: any) => {
       let args: unknown = null;
       try { args = JSON.parse(c.function.arguments || "{}"); } catch { /* stays null and fails validation, which the model then sees */ }
-      return { name: String(c.function.name), args };
+      return { name: String(c.function.name), args, batch: r.turns.length, ...(c.extra_content ? { extra: c.extra_content } : {}) };
     });
     if (!calls.length && typeof m?.content === "string" && m.content.trim()) calls.push({ name: "reply", args: { text: m.content.trim().slice(0, 900) } });
     if (!calls.length) throw new Error("model returned nothing usable");

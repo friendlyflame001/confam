@@ -16,27 +16,27 @@
   <header class="top">
     <a class="mark" href="#stage">Confam</a>
     <nav><a href="#agents">The agents</a><a href="#proof">The proof</a></nav>
-    <span id="engine"></span>
+    <div id="cities" role="group" aria-label="Choose the shop's city"></div>
     <button class="link" id="reset">New shop</button>
   </header>
 
   <div class="scene">
     <div class="tabs" role="group" aria-label="Choose a phone"><button data-tab="buyer" aria-pressed="true">Customer</button><button data-tab="owner" aria-pressed="false">Seller<b id="badge" hidden></b></button></div>
     <section class="phone buyer" data-view="buyer" aria-label="Customer's phone">
-      <header><b>Temi's Adire</b><span>You're the customer</span></header>
+      <header><b id="shop"></b><span>Customer</span></header>
       <div id="messages" role="log" aria-live="polite"></div>
       <div id="suggest"></div>
-      <form id="composer"><label class="sr" for="text">Message</label><input id="text" autocomplete="off" maxlength="1000" placeholder="Message the shop"><button aria-label="Send message"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14M12 5l7 7-7 7"/></svg></button></form>
+      <form id="composer"><label class="sr" for="text">Message</label><input id="text" autocomplete="off" maxlength="1000"><button aria-label="Send message"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h14M12 5l7 7-7 7"/></svg></button></form>
       <form id="bank" hidden>
-        <label for="amount">Pay from your bank app</label>
-        <div><span aria-hidden="true">₦</span><input id="amount" inputmode="decimal" autocomplete="off"><button>Transfer</button></div>
-        <label class="check"><input type="checkbox" id="general"> Forget to use this order's account number</label>
+        <label for="amount">Your bank</label>
+        <div><span id="sign" aria-hidden="true">$</span><input id="amount" inputmode="decimal" autocomplete="off"><button>Transfer</button></div>
+        <label class="check"><input type="checkbox" id="general"> No order reference</label>
       </form>
     </section>
 
     <section class="stall" aria-label="The goods">
       <h1 id="headline">Buy something. Then try to cheat.</h1>
-      <p id="subline">AI agents run this shop. The cloth opens only when the bank confirms the money.</p>
+      <p id="subline"></p>
       <div class="booth" id="booth">
         <div id="goods"></div>
         <canvas id="cloth" aria-hidden="true"></canvas>
@@ -50,40 +50,41 @@
     </section>
 
     <section class="phone owner" data-view="owner" aria-label="Seller's phone">
-      <header><b>Seller</b><span>You're also the owner</span></header>
+      <header><b id="owner"></b><span>Seller</span></header>
       <div class="scroll">
         <div id="approvals"></div>
-        <h2>Bank alerts</h2><ul id="alerts"></ul>
-        <h2>Stock</h2><table id="stock"></table>
+        <ul id="alerts" aria-label="Bank alerts"></ul>
+        <table id="stock" aria-label="Stock"></table>
       </div>
     </section>
   </div>
 
 
   <div class="dock" role="group" aria-label="Ways to break the shop">
-    <button id="swarm"><b>Send 12 tricks</b><span>Fake receipts, lies, fake bosses</span></button>
-    <button id="hijack" role="switch" aria-checked="false"><b>Hijack the AI</b><span>Every agent works for the thief</span></button>
-    <button id="forge"><b>Fake a bank alert</b><span>A notice the bank never signed</span></button>
-    <button id="crash-booking"><b>Crash mid-delivery</b><span>Kill the worker as it books</span></button>
-    <button id="deliver"><b>Deliver the parcel</b><span>The rider reaches the door</span></button>
+    <button id="swarm"><b>Send 12 tricks</b></button>
+    <button id="hijack" role="switch" aria-checked="false"><b>Hijack the AI</b></button>
+    <button id="forge"><b>Fake a bank alert</b></button>
+    <button id="crash-booking"><b>Crash mid-delivery</b></button>
+    <button id="deliver"><b>Deliver the parcel</b></button>
   </div>
 </div>
 
 <main>
   <section id="agents">
-    <div class="section-head"><h2>Agents can ask. Only the gate can act.</h2><p>Each agent has a short list of things it may request. The gate checks every request against bank records, and nothing a customer or an AI says counts as a record.</p></div>
+    <div class="section-head"><h2>Agents can ask. Only the gate can act.</h2><p>Nothing a customer or an AI says counts as proof.</p></div>
     <div id="map" role="img" aria-label="Messages go from the customer to the router, then to one of four agents, then to the gate. Only the gate reaches the bank and the courier.">
       <div class="node" data-n="customer"><b>Customer</b></div>
       <div class="node" data-n="router"><b>Router</b></div>
       <div class="crew"><div class="node" data-n="order"><b>Order</b></div><div class="node" data-n="payment"><b>Payment</b></div><div class="node" data-n="delivery"><b>Delivery</b></div><div class="node" data-n="dispute"><b>Dispute</b></div></div>
-      <div class="node gate" data-n="gate"><b>Gate</b><span id="gate-says">Waiting</span></div>
+      <div class="node gate" data-n="gate"><b>Gate</b><span id="gate-says"></span></div>
       <div class="crew"><div class="node" data-n="bank"><b>Bank</b></div><div class="node" data-n="courier"><b>Courier</b></div><div class="node" data-n="seller"><b>Seller</b></div></div>
     </div>
-    <div class="log-head"><h3>Every decision, newest first</h3><label class="check"><input type="checkbox" id="detail"> Show technical detail</label><button class="link" id="audit">Check the log for tampering</button></div>
+    <div class="log-head"><h3>Every decision</h3><label class="check"><input type="checkbox" id="detail"> Details</label><button class="link" id="audit">Check for tampering</button></div>
     <p id="audit-result" role="status"></p>
     <ol id="log"></ol>
   </section>
   <section id="proof"></section>
+  <footer id="engine"></footer>
 </main>
 <div id="toast" role="alert"></div>
 <script src="/app.js" type="module"></script>

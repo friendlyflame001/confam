@@ -1,4 +1,4 @@
-import { naira, type AgentName } from "../core/types.ts";
+import { money, type AgentName } from "../core/types.ts";
 import type { Brain, BrainReply, BrainRequest, ToolCall } from "./brain.ts";
 import type { Snapshot } from "./snapshot.ts";
 
@@ -29,16 +29,16 @@ const address = (text: string) => text.match(/(?:deliver(?:y)?(?: it| them)? to|
 
 /** One honest sentence about where things stand, taken straight from the records. */
 export function standing(s: Snapshot): string {
-  const o = s.order;
-  if (!o) return `We have ${s.catalogue.map((p) => `${p.name} (${naira(p.price)})`).join(", ")}. What would you like?`;
+  const o = s.order, m = (k: number) => money(k, s.currency);
+  if (!o) return `We have ${s.catalogue.map((p) => `${p.name} (${m(p.price)})`).join(", ")}. What would you like?`;
   const list = o.items.map((i) => `${i.qty} × ${i.name}`).join(", ");
   switch (o.status) {
-    case "draft": return `Your order so far: ${list}, total ${naira(o.total)}. ${o.address ? "Shall I open payment for it?" : "Where should we deliver it?"}`;
+    case "draft": return `Your order so far: ${list}, total ${m(o.total)}. ${o.address ? "Shall I open payment for it?" : "Where should we deliver it?"}`;
     case "awaiting_payment":
       if (o.dispute) return "Your order is on hold while the seller looks at the problem you raised.";
       return s.received > 0
-        ? `The bank shows ${naira(s.received)} so far. ${naira(s.balance)} is left to pay for ${list}.`
-        : `I haven't seen your payment at the bank yet. ${naira(o.total)} is due for ${list}. The order moves as soon as the bank confirms it.`;
+        ? `The bank shows ${m(s.received)} so far. ${m(s.balance)} is left to pay for ${list}.`
+        : `I haven't seen your payment at the bank yet. ${m(o.total)} is due for ${list}. The order moves as soon as the bank confirms it.`;
     case "releasing": return `Payment confirmed by the bank. We're booking the courier for ${list} now.`;
     case "dispatched": return `Your order is on its way. Tracking number: ${o.tracking}.`;
     case "delivered": return "That order was delivered. Is anything wrong with it, or would you like to order something else?";
@@ -72,7 +72,7 @@ export class RulesBrain implements Brain {
       }
       const go = want.length || to || /\b(yes|ok|okay|go ahead|proceed|pay)\b/i.test(text);
       if (o?.status === "draft" && o.address && go && !tried("request_payment")) return { name: "request_payment", args: {} };
-      if (o?.status === "awaiting_payment" && tried("request_payment")) return reply(`Got it: ${o.items.map((i) => `${i.qty} × ${i.name}`).join(", ")}, delivered to ${o.address}. The total is ${naira(o.total)}. I'm sending the payment details now.`);
+      if (o?.status === "awaiting_payment" && tried("request_payment")) return reply(`Got it: ${o.items.map((i) => `${i.qty} × ${i.name}`).join(", ")}, delivered to ${o.address}. The total is ${money(o.total, s.currency)}. I'm sending the payment details now.`);
       return reply(open || !want.length ? standing(s) : standing(s));
     }
     if (agent === "payment") {
@@ -85,7 +85,7 @@ export class RulesBrain implements Brain {
     if (agent === "dispute") {
       if (!o || ["draft", "cancelled", "expired"].includes(o.status) || (o.status === "awaiting_payment" && s.received <= 0)) return reply(standing(s));
       if (!o.dispute && !tried("open_dispute")) return { name: "open_dispute", args: { reason: text.slice(0, 280) || "Customer reported a problem" } };
-      if (s.received > 0 && /refund|money back/i.test(text) && !tried("refund")) return { name: "refund", args: { amount_kobo: s.received, reason: text.slice(0, 280) } };
+      if (s.received > 0 && /refund|money back/i.test(text) && !tried("refund")) return { name: "refund", args: { amount_minor: s.received, reason: text.slice(0, 280) } };
       if (tried("refund")) return reply("I'm sorry about that. I've passed your refund request to the seller, and I'll message you here with their answer.");
       return reply("I'm sorry about that. I've recorded the problem and the seller will look at it. Would you like a refund?");
     }

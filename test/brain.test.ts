@@ -52,3 +52,19 @@ test("broken arguments and refused actions are fed back so the model can correct
     assert.equal(st.order!.total, 3_200_000);
   } finally { await L.stop(); m.close(); }
 });
+test("signed tool calls go back exactly as they came, grouped by answer", async () => {
+  const bodies: any[] = [];
+  const m = await fakeModel((n, body) => {
+    bodies.push(body);
+    const call = (name: string, args: object, sig?: string) => ({ id: "x", type: "function", function: { name, arguments: JSON.stringify(args) }, ...(sig ? { extra_content: { google: { thought_signature: sig } } } : {}) });
+    return { message: n === 1 ? { tool_calls: [call("set_cart", { items: [{ sku: "KAF-01", qty: 1 }] }, "sig-1"), call("set_delivery", { address: "14 Bode Thomas" })] } : tool("reply", { text: "Saved your kaftan." }) };
+  });
+  const L = await lab({ brain: new ResilientBrain([new LlmBrain(m.cfg, "fake", 1000)], new RulesBrain()) });
+  try {
+    await (await L.shop()).say("I want a kaftan to 14 Bode Thomas");
+    const [asked, ...results] = bodies[1].messages.slice(-3);
+    assert.equal(asked.tool_calls.length, 2); assert.equal(results.length, 2);
+    assert.equal(asked.tool_calls[0].extra_content.google.thought_signature, "sig-1");
+    assert.equal(asked.tool_calls[1].extra_content, undefined);
+  } finally { await L.stop(); m.close(); }
+});

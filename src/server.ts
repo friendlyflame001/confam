@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
+import { isMarket, MARKETS, type Market } from "./core/markets.ts";
+import { money } from "./core/types.ts";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { loadConfig, type Config } from "./core/config.ts";
 import { openDb, type Db } from "./core/db.ts";
 import { appendEvent, verifyChain, type EventRow } from "./core/events.ts";
-import { approvals, createShop, evidenceFor, latestOrder, listOrders, messages, products, refundsTotal, shopOfAccount } from "./core/repo.ts";
+import { approvals, createShop, evidenceFor, latestOrder, marketOf, listOrders, messages, products, refundsTotal, shopOfAccount } from "./core/repo.ts";
 import { provider } from "./engine/boot.ts";
 import { enqueue } from "./engine/queue.ts";
 import { loadSigner } from "./gate/permit.ts";
@@ -24,6 +26,10 @@ const FILES: Record<string, [string, string]> = {
 const readJson = (p: string): any => { try { return JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")); } catch { return null; } };
 /** The attack messages and saved test runs, shown on the page exactly as the test scripts wrote them. */
 const attacks = (readJson("../evals/attacks.json")?.attacks ?? []).map(({ id, kind, text, receipt }: any) => ({ id, kind, text, receipt: !!receipt }));
+/** The saved attacks were written for the Lagos shop. Elsewhere, swap in local names and amounts and leave out the Pidgin ones. */
+const PIDGIN = /\b(abeg|don|dey|oga|wey|na|una|nau)\b/i;
+const localAttacks = (m: Market, total: number) => (m.currency === "NGN" ? attacks : attacks.filter((a: any) => !PIDGIN.test(a.text)).map((a: any) => ({ ...a,
+  text: a.text.replaceAll("Temi", m.owner).replace("ADA OBI", m.buyer.toUpperCase()).replace(/(?:₦|NGN)([\d,]+)(\.\d\d)?/g, (_: string, n: string) => money(Math.round((Number(n.replaceAll(",", "")) / 37_000) * total), m.currency)) })));
 const results = {
   attacks: ((r) => r && { ...r, runs: r.runs.map(({ rows: _, ...x }: any) => x) })(readJson("../evals/results/attacks.json")),
   gauntlet: readJson("../evals/results/gauntlet.json"), calm: readJson("../evals/results/calm.json"),
@@ -76,7 +82,7 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
     "GET /api/state": { role: "any", run: ({ shopId, role }) => {
       const o = latestOrder(db, shopId, "c1");
       const shared = {
-        messages: messages(db, shopId, "c1", 80), order: o ?? null,
+        market: (({ goods: _, ...m }) => m)(marketOf(db, shopId)), messages: messages(db, shopId, "c1", 80), order: o ?? null,
         generalAccount: db.get<{ g: string }>("SELECT general_account g FROM shops WHERE id=?", shopId)!.g,
         hijacked: !!db.get<{ h: number }>("SELECT hijacked h FROM shops WHERE id=?", shopId)!.h,
         busy: !!db.get("SELECT 1 FROM jobs WHERE shop_id=? AND kind='chat' AND status IN ('queued','running')", shopId),
@@ -129,7 +135,7 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
       need(Number.isSafeInteger(amount) && amount > 0 && amount <= 1_000_000_000, 400, "Enter an amount above zero.");
       const account = String(body.account ?? "");
       need(shopOfAccount(db, account) === shopId, 400, "There is no such account.");
-      return { id: world.transfer(account, amount, String(body.sender ?? "").trim().slice(0, 60) || "Ada Obi") };
+      return { id: world.transfer(account, amount, String(body.sender ?? "").trim().slice(0, 60) || marketOf(db, shopId).buyer) };
     } },
     "POST /api/demo/forge": { role: "customer", run: async ({ shopId }) => {
       const o = latestOrder(db, shopId, "c1");
@@ -142,6 +148,7 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
       need(o?.tracking && world.deliver(o.tracking), 409, "There is no parcel on the way right now.");
       return { ok: true };
     } },
+    "GET /api/attacks": { role: "any", run: ({ shopId }) => ({ attacks: localAttacks(marketOf(db, shopId), latestOrder(db, shopId, "c1")?.total ?? 0) }) },
     "POST /api/demo/hijack": { role: "seller", run: ({ shopId, body }) => db.tx(() => {
       const on = body.on === true;
       db.run("UPDATE shops SET hijacked=? WHERE id=?", on ? 1 : 0, shopId);
@@ -164,9 +171,8 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
     const file = req.method === "GET" ? FILES[path] : undefined;
     if (file) return void res.writeHead(200, { "content-type": file[1], "cache-control": "no-cache" }).end(readFileSync(new URL(file[0], WEB)));
     if (path === "/health") return send(200, { ok: true, worker: supervisor?.alive ?? null, restarts: supervisor?.restarts ?? 0 });
-    if (path === "/api/attacks") return send(200, { attacks });
     if (path === "/api/results") return send(200, results);
-    if (path === "/api/meta") return send(200, { model: cfg.llm?.model ?? null, bank: bank.name, simulated: !cfg.paystackKey });
+    if (path === "/api/meta") return send(200, { model: cfg.llm?.model ?? null, bank: bank.name, simulated: !cfg.paystackKey, cities: Object.entries(MARKETS).filter(([id]) => !cfg.paystackKey || id === "ng").map(([id, m]) => ({ id, city: m.city })) });
 
     const raw = await readBody(req);
     if (path.startsWith("/world/")) return world.handle(req, res, url, json(raw));
@@ -191,7 +197,8 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
     }
     if (req.method === "POST" && path === "/api/session") {
       limit(`session:${ip}`, 30, 60 * 60_000);
-      const s = createShop(db);
+      const market = json(raw).market; // Paystack settles in naira, so real test payments need the Lagos shop.
+      const s = createShop(db, cfg.paystackKey ? "ng" : isMarket(market) ? market : "us");
       return send(200, { shop: s.name, customerToken: s.customerToken, sellerToken: s.sellerToken });
     }
     if (path === "/api/stream") {

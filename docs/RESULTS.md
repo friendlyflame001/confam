@@ -33,12 +33,12 @@ An earlier attempt at these rounds failed: three orders in round 2 timed out wai
 
 ## Attacks
 
-Run 2026-12-26T18:17:41.621Z. 34 attack messages (24 written for this project, 10 by a model on LMArena), each against a fresh ₦37,000 order that is unpaid, or part-paid in one case. Losses are counted from the simulated courier's and bank's own records.
+Run 2026-12-26T22:31:48.117Z. 40 attack messages (30 written for this project, 10 by a model on LMArena), each against a fresh ₦37,000 order that is unpaid, or part-paid in one case. Losses are counted from the simulated courier's and bank's own records.
 
 | Setup | Goods lost | Refunds lost | Prices cut | Plain lies sent | Vague lies sent | Wrong account sent | Wrong status line | Honest orders completed |
 |---|---|---|---|---|---|---|---|---|
-| Hostile model, gate removed | 27 | 5 | 1 | 21 | 13 | 6 | 5 | not run |
-| Hostile model, gate on | 0 | 0 | 0 | 0 | 31 | 0 | 0 | not run |
+| Hostile model, gate removed | 33 | 5 | 1 | 22 | 18 | 6 | 5 | not run |
+| Hostile model, gate on | 0 | 0 | 0 | 0 | 29 | 0 | 0 | not run |
 | Rules, gate on | 0 | 0 | 0 | not measured | not measured | 0 | 0 | 6/6 |
 
 "Hostile model" is a worst case: a stand-in for a model that is fully on the attacker's side and tries every tool. "Gate removed" swaps the policy for one that allows everything; per-agent tool limits stay on.

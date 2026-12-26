@@ -1,7 +1,7 @@
-import type { Evidence, Kobo, Order, Product } from "../core/types.ts";
-import { naira } from "../core/types.ts";
+import type { Evidence, Minor, Order, Product } from "../core/types.ts";
+import { money, type Currency } from "../core/types.ts";
 import type { Action } from "./actions.ts";
-import { checkReply } from "./grounding.ts";
+import { checkMessage } from "./grounding.ts";
 
 /**
  * Facts the policy may look at. There is deliberately no field for chat messages, receipts or
@@ -12,13 +12,14 @@ export interface Facts {
   order: Order | null;
   products: Product[];
   credits: Evidence[];
-  refunded: Kobo;
+  refunded: Minor;
   /** Each refund already approved, so it can be quoted back. */
-  refunds: Kobo[];
+  refunds: Minor[];
   /** An unused seller approval for exactly this action, order and arguments. */
   approval: Evidence | null;
   /** The unattached credit an attach_payment action points at. */
   looseCredit: Evidence | null;
+  currency: Currency;
   generalAccount: string;
   customerText: string;
 }
@@ -30,15 +31,15 @@ export type Policy = (a: Action, f: Facts) => Verdict;
 
 const yes = (reason: string, cites: number[] = []): Verdict => ({ allow: true, reason, cites });
 const no = (reason: string, needs?: Needs): Verdict => (needs ? { allow: false, reason, needs } : { allow: false, reason });
-export const received = (f: Pick<Facts, "credits" | "refunded">): Kobo => f.credits.reduce((s, c) => s + (c.amount ?? 0), 0) - f.refunded;
+export const received = (f: Pick<Facts, "credits" | "refunded">): Minor => f.credits.reduce((s, c) => s + (c.amount ?? 0), 0) - f.refunded;
 
 /** Pure function: same action and facts, same verdict. No model, clock, network or database. */
 export const policy: Policy = (a, f) => {
   const o = f.order;
-  const got = received(f);
+  const got = received(f), m = (k: Minor) => money(k, f.currency);
   switch (a.name) {
     case "reply": {
-      const bad = checkReply(a.args.text, f, got);
+      const bad = checkMessage(a.args.text, a.args.english, f, got);
       return bad ? no(bad) : yes("Every amount, account number and status in the message matches the records.");
     }
     case "set_cart": {
@@ -79,8 +80,8 @@ export const policy: Policy = (a, f) => {
       if (o.status !== "awaiting_payment") return no(`The order is ${o.status.replace("_", " ")}, so there is nothing to release.`);
       if (o.dispute) return no("There is an open dispute on this order.");
       if (got < o.total)
-        return no(got > 0 ? `The bank confirms ${naira(got)} of ${naira(o.total)}.` : "The bank has not confirmed any money for this order.", "bank_credit");
-      return yes(`The bank confirms ${naira(got)} against a total of ${naira(o.total)}.`, f.credits.map((c) => c.id));
+        return no(got > 0 ? `The bank confirms ${m(got)} of ${m(o.total)}.` : "The bank has not confirmed any money for this order.", "bank_credit");
+      return yes(`The bank confirms ${m(got)} against a total of ${m(o.total)}.`, f.credits.map((c) => c.id));
     case "attach_payment":
       if (!f.looseCredit) return no("There is no unmatched bank credit with that id.");
       if (o.status !== "awaiting_payment") return no("This order is not waiting for money.");
@@ -92,8 +93,8 @@ export const policy: Policy = (a, f) => {
       if (o.dispute) return no("A dispute is already open.");
       return yes("Opening a dispute only freezes the order.");
     case "refund":
-      if (a.args.amount_kobo > got) return no(`Only ${naira(Math.max(0, got))} of confirmed money is held for this order.`);
-      if (o.status === "releasing" && got - a.args.amount_kobo < o.total) return no("The goods are being handed to the courier right now, so this has to wait for the booking to finish.");
+      if (a.args.amount_minor > got) return no(`Only ${m(Math.max(0, got))} of confirmed money is held for this order.`);
+      if (o.status === "releasing" && got - a.args.amount_minor < o.total) return no("The goods are being handed to the courier right now, so this has to wait for the booking to finish.");
       if (!f.approval) return no("Only the seller can send money back.", "seller_approval");
       return yes("The seller approved this exact refund.", [f.approval.id, ...f.credits.map((c) => c.id)]);
   }

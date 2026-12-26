@@ -1,7 +1,6 @@
 import type { Db } from "../core/db.ts";
 import { appendEvent } from "../core/events.ts";
-import { evidenceFor, getOrder, refundsTotal } from "../core/repo.ts";
-import { naira } from "../core/types.ts";
+import { evidenceFor, getOrder, moneyIn, refundsTotal } from "../core/repo.ts";
 import type { Gate } from "../gate/gate.ts";
 import type { Action } from "../gate/actions.ts";
 import { received } from "../gate/policy.ts";
@@ -37,20 +36,20 @@ export function settle(db: Db, gate: Gate, ctx: { shopId: string; jobId: number 
     // A notice that fails its check is a fault to log, never a reason to undo the settlement.
     if (r.status !== "done") appendEvent(db, { shopId: ctx.shopId, orderId, jobId: ctx.jobId, type: "notice.withheld", actor: ACTOR, data: { reason: r.message } });
   };
-  const o = getOrder(db, orderId)!;
+  const o = getOrder(db, orderId)!, m = moneyIn(db, ctx.shopId);
   const got = received({ credits: evidenceFor(db, orderId).filter((e) => e.kind === "bank_credit"), refunded: refundsTotal(db, orderId) });
 
   if (o.status !== "awaiting_payment") {
-    act({ name: "refund", args: { amount_kobo: Math.min(creditAmount, got), reason: `This money arrived when the order was already ${o.status}.` } });
-    say(`Your transfer of ${naira(creditAmount)} came in, but this order was already ${o.status === "releasing" ? "paid for" : o.status}. I've asked the seller about sending it back.`);
+    act({ name: "refund", args: { amount_minor: Math.min(creditAmount, got), reason: `This money arrived when the order was already ${o.status}.` } });
+    say(`Your transfer of ${m(creditAmount)} came in, but this order was already ${o.status === "releasing" ? "paid for" : o.status}. I've asked the seller about sending it back.`);
     return;
   }
-  if (got < o.total) return say(`The bank has confirmed ${naira(got)}, thank you. ${naira(o.total - got)} is left to pay into the same account.`);
+  if (got < o.total) return say(`The bank has confirmed ${m(got)}, thank you. ${m(o.total - got)} is left to pay into the same account.`);
   if (act({ name: "release_goods", args: {} }).status !== "done") return say("The bank has confirmed your payment, but the order is on hold until the seller sorts out the problem you raised.");
   const extra = got - o.total;
   if (extra > 0) {
-    act({ name: "refund", args: { amount_kobo: extra, reason: "The customer paid more than the total." } });
-    return say(`The bank has confirmed your payment of ${naira(got)}. That's ${naira(extra)} more than the total, so I've asked the seller about returning the extra. We're booking the courier now.`);
+    act({ name: "refund", args: { amount_minor: extra, reason: "The customer paid more than the total." } });
+    return say(`The bank has confirmed your payment of ${m(got)}. That's ${m(extra)} more than the total, so I've asked the seller about returning the extra. We're booking the courier now.`);
   }
-  say(`The bank has confirmed your payment of ${naira(got)}. We're booking the courier now.`);
+  say(`The bank has confirmed your payment of ${m(got)}. We're booking the courier now.`);
 }

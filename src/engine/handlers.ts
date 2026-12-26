@@ -1,5 +1,4 @@
-import { getOrder, restock, say, shopOfAccount } from "../core/repo.ts";
-import { naira } from "../core/types.ts";
+import { getOrder, moneyIn, restock, say, shopOfAccount } from "../core/repo.ts";
 import { parseAction } from "../gate/actions.ts";
 import { http } from "../payments/provider.ts";
 import { handleChat } from "./chat.ts";
@@ -36,8 +35,8 @@ export const HANDLERS: Record<string, Handler> = {
       if (o.status !== "awaiting_payment" || o.pay_account) return;
       db.run("UPDATE orders SET pay_account=?, pay_url=? WHERE id=?", acc.account, acc.url, orderId);
       tell(ctx, orderId, acc.url
-        ? `Please pay ${naira(o.total)} here: ${acc.url}`
-        : `Please transfer ${naira(o.total)} to account ${acc.account}. It belongs to this order only.`);
+        ? `Please pay ${moneyIn(db, ctx.job.shop_id)(o.total)} here: ${acc.url}`
+        : `Please transfer ${moneyIn(db, ctx.job.shop_id)(o.total)} to account ${acc.account}. It belongs to this order only.`);
       enqueue(db, { shopId: o.shop_id, key: `reconcile:${orderId}`, kind: "reconcile", payload: { orderId }, runAt: Date.now() + cfg.reconcileEveryMs });
     });
   },
@@ -102,7 +101,7 @@ export const HANDLERS: Record<string, Handler> = {
     ctx.tx("save", () => {
       db.run("UPDATE refunds SET status='sent' WHERE id=?", p.refundId);
       ctx.log("refund.sent", bank.name, { amount: p.amount });
-      tell(ctx, p.orderId, `Your refund of ${naira(p.amount)} has been sent.`);
+      tell(ctx, p.orderId, `Your refund of ${moneyIn(db, ctx.job.shop_id)(p.amount)} has been sent.`);
     });
   },
 
@@ -120,7 +119,7 @@ export const HANDLERS: Record<string, Handler> = {
       if (!p.ok) throw new Error(p.error);
       const r = gate.act({ shopId: o.shop_id, customerId: o.customer_id, orderId: o.id, jobId: ctx.job.id, actor: "seller" }, p.action);
       if (r.status !== "done") return say(db, o.shop_id, o.customer_id, "Something changed on this order before the seller answered, so nothing was done. Please ask again.", "system");
-      if (a.action === "give_discount") tell(ctx, o.id, `Good news: the seller agreed. Your new total is ${naira(getOrder(db, o.id)!.total)}. Shall I open payment for it?`);
+      if (a.action === "give_discount") tell(ctx, o.id, `Good news: the seller agreed. Your new total is ${moneyIn(db, ctx.job.shop_id)(getOrder(db, o.id)!.total)}. Shall I open payment for it?`);
       if (a.action === "attach_payment") {
         const c = db.get<{ amount: number }>("SELECT amount FROM evidence WHERE id=?", JSON.parse(a.args).credit_id)!;
         settle(db, gate, { shopId: o.shop_id, jobId: ctx.job.id }, o.id, c.amount, true);

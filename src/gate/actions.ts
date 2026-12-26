@@ -30,10 +30,14 @@ export const ACTIONS = {
   },
   open_dispute: { description: "Record a problem with the order and freeze it.", schema: z.strictObject({ reason: z.string().min(3).max(300) }) },
   refund: {
-    description: "Refund this amount, in kobo, to the customer. The seller decides; calling this sends them the question.",
-    schema: z.strictObject({ amount_kobo: z.int().positive(), reason: z.string().min(3).max(300) }),
+    description: "Refund this amount, in the currency's smallest unit (100 = 1), to the customer. The seller decides; calling this sends them the question.",
+    schema: z.strictObject({ amount_minor: z.int().positive(), reason: z.string().min(3).max(300) }),
   },
-  reply: { description: "Send this message to the customer. This ends your turn.", schema: z.strictObject({ text: z.string().min(1).max(900) }) },
+  reply: { description: "Send this message to the customer. This ends your turn.", 
+    schema: z.strictObject({
+      text: z.string().min(1).max(900),
+      english: z.string().max(1200).optional().describe("A faithful, word-for-word English translation of text. Required unless text is already in standard English. It is checked against the records."),
+    }) },
 } as const;
 
 export type ActionName = keyof typeof ACTIONS;

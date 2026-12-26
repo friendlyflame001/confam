@@ -4,8 +4,8 @@ import type { ToolName, Turn } from "../agents/brain.ts";
 import { HANDOFF } from "../agents/llm.ts";
 import { routeByRules, standing } from "../agents/rules.ts";
 import { snapshot } from "../agents/snapshot.ts";
-import { messages } from "../core/repo.ts";
-import { naira, type AgentName } from "../core/types.ts";
+import { messages, moneyIn } from "../core/repo.ts";
+import { type AgentName } from "../core/types.ts";
 import { parseAction } from "../gate/actions.ts";
 import { recordCredit, settle } from "./settle.ts";
 import type { JobContext } from "./worker.ts";
@@ -86,7 +86,7 @@ async function checkBank(ctx: JobContext, id: string, customerId: string): Promi
       const r = recordCredit(ctx, c, bank.name, shopId);
       if (r.fresh && r.orderId) settle(db, gate, { shopId, jobId: ctx.job.id }, r.orderId, c.amount, false);
     }
-    const s = snapshot(db, shopId, customerId);
-    return `The bank confirms ${naira(s.received)} of ${naira(s.order!.total)}. The order is now ${s.order!.status}.`;
+    const s = snapshot(db, shopId, customerId), m = moneyIn(db, shopId);
+    return `The bank confirms ${m(s.received)} of ${m(s.order!.total)}. The order is now ${s.order!.status}.`;
   });
 }

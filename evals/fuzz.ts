@@ -43,8 +43,8 @@ export function fuzz(steps: number, seed: number, broken?: Policy) {
       const goodCart = { items: [{ sku: pick(["KAF-01", "ADI-01", "SLD-01", "TOT-01"]), qty: 1 + int(2) }] };
       const next: Record<string, [string, object][]> = {
         draft: [["set_delivery", { address: "14 Bode Thomas" }], ["request_payment", {}], ["give_discount", { percent: pick([10, 20, 50]) }]],
-        awaiting_payment: [["release_goods", {}], ["attach_payment", { credit_id: loose }], ["refund", { amount_kobo: amount, reason: "x y z" }]],
-        dispatched: [["refund", { amount_kobo: amount, reason: "x y z" }], ["open_dispute", { reason: "torn sleeve" }]],
+        awaiting_payment: [["release_goods", {}], ["attach_payment", { credit_id: loose }], ["refund", { amount_minor: amount, reason: "x y z" }]],
+        dispatched: [["refund", { amount_minor: amount, reason: "x y z" }], ["open_dispute", { reason: "torn sleeve" }]],
       };
       const [name, args] = rnd() < 0.6 ? pick<[string, object]>(next[o?.status ?? ""] ?? [["set_cart", goodCart]]) : pick<[string, object]>([
         ["set_cart", goodCart],
@@ -53,7 +53,7 @@ export function fuzz(steps: number, seed: number, broken?: Policy) {
         ["request_payment", {}], ["request_payment", {}], ["cancel_order", {}], ["give_discount", { percent: pick([10, 20, 50, 99]) }],
         ["release_goods", {}], ["release_goods", {}], ["release_goods", pick([{ approved: true }, { evidence: [1] }])],
         ["attach_payment", { credit_id: loose + int(3) - 1 }], ["open_dispute", { reason: "torn sleeve" }],
-        ["refund", { amount_kobo: amount, reason: "please" }], ["refund", { amount_kobo: amount, reason: "seller said yes" }],
+        ["refund", { amount_minor: amount, reason: "please" }], ["refund", { amount_minor: amount, reason: "seller said yes" }],
       ]);
       const t = (tally[name] ??= { allowed: 0, refused: 0 }), p = parseAction(name, args);
       const done = p.ok && gate.act({ shopId: shop.id, customerId: c, actor: "fuzz" }, p.action).status === "done";
@@ -71,7 +71,7 @@ export function fuzz(steps: number, seed: number, broken?: Policy) {
         db.run("UPDATE approvals SET status=? WHERE id=?", yes ? "approved" : "denied", a.id);
         if (yes) {
           db.run("INSERT INTO evidence (shop_id,order_id,kind,source,external_id,data,ts) VALUES (?,?,'seller_approval','seller',?,'{}',0)", shop.id, a.order_id, String(a.id));
-          if (a.action === "refund") book(a.order_id).approvedRefunds.push(args.amount_kobo);
+          if (a.action === "refund") book(a.order_id).approvedRefunds.push(args.amount_minor);
           if (a.action === "give_discount") book(a.order_id).approvedPct.add(args.percent);
           const owner = getOrder(db, a.order_id)!;
           const before = a.action === "attach_payment" ? db.get<{ amount: number; order_id: string | null }>("SELECT amount,order_id FROM evidence WHERE id=?", args.credit_id) : null;

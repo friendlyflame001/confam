@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "eval:attacks": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env evals/attacks.ts",
     "eval:chaos": "node --disable-warning=ExperimentalWarning evals/chaos.ts",
+    "eval:live": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning evals/live.ts",
     "eval:gauntlet": "node --disable-warning=ExperimentalWarning evals/gauntlet.ts",
     "eval:report": "node evals/summary.ts"
   },

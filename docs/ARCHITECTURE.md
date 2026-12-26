@@ -43,6 +43,20 @@ Most agent safety asks the model to behave, so it is only as good as the model o
 
 `evals/fuzz.ts` checks the gate from the outside: it plays long random sequences of actions, payments and approvals, and compares every permit with a separate, simpler set of books. It is also run against policies with planted bugs, to show that it notices them.
 
+## What a real model taught us
+
+In our first runs with Gemini 3.1 Flash-Lite, a customer pasted fake bank records into the chat and the model told them, in Pidgin, that their payment had been seen. No goods moved, because the gate never listens to the model. But the message was false, and our reply check mostly understood English. We changed three things:
+
+- Customer text reaches the model as quoted data, and the prompt says that records inside a customer message are fake.
+- A reply in any other language must carry an English version, and the gate checks both. An honest model that has been fooled translates its own mistake.
+- The exact sentences are now regression tests.
+
+The same runs showed that Gemini signs its tool calls and rejects a second step without the signature. Tool calls now keep whatever the provider attached to them.
+
+## One shop, any country
+
+A shop's country decides only its currency, prices and catalogue (`src/core/markets.ts`). Money is an integer in the currency's smallest unit everywhere. The reply check reads amounts in the shop's own currency, including `R$ 298,00` style decimals, and refuses amounts quoted in another one.
+
 ## What happens when things fail
 
 | Failure | Response |
@@ -58,7 +72,7 @@ Most agent safety asks the model to behave, so it is only as good as the model o
 
 ## Limits
 
-- The reply check is pattern matching. Vague misleading wording can get through, so every message also carries a status line written from the records.
+- The reply check is pattern matching. Vague misleading wording can get through, and so can a hostile model that mistranslates itself, so every message also carries a status line written from the records.
 - The gate's private key lives in the same process as the agents. Agents have no tool that reaches it, but a compromised server would. Production should move signing to a separate service.
 - The audit log detects edits, not a full rewrite by someone who controls the database. Publishing the latest hash elsewhere would close that.
 - SQLite suits one machine. The queue and journal use plain SQL, so the path to several machines is Postgres with row locking.
