@@ -34,3 +34,16 @@ export class Supervisor {
   kill() { this.#child?.kill("SIGKILL"); }
   stop() { this.#stopping = true; this.#child?.kill("SIGTERM"); }
 }
+
+/** Several supervised workers on one queue. Leases and fencing already keep two workers off the same job, so adding one needs no other change. */
+export class WorkerPool {
+  readonly #all: Supervisor[]; #next = 0;
+  constructor(count: number, db: Db, env: NodeJS.ProcessEnv, file?: string) { this.#all = Array.from({ length: count }, () => new Supervisor(db, env, file)); }
+  start() { for (const s of this.#all) s.start(); }
+  stop() { for (const s of this.#all) s.stop(); }
+  kill() { this.#all[this.#next++ % this.#all.length]!.kill(); }
+  get size() { return this.#all.length; }
+  get running() { return this.#all.filter((s) => s.alive).length; }
+  get alive() { return this.running > 0; }
+  get restarts() { return this.#all.reduce((n, s) => n + s.restarts, 0); }
+}

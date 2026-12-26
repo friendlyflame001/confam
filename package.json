@@ -14,6 +14,7 @@
     "eval:attacks": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env evals/attacks.ts",
     "eval:chaos": "node --disable-warning=ExperimentalWarning evals/chaos.ts",
     "eval:live": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning evals/live.ts",
+    "eval:scale": "node --disable-warning=ExperimentalWarning evals/scale.ts",
     "build:three": "esbuild tools/three-entry.js --bundle --minify --format=esm --legal-comments=inline --outfile=src/web/three.js",
     "eval:gauntlet": "node --disable-warning=ExperimentalWarning evals/gauntlet.ts",
     "eval:report": "node evals/summary.ts"

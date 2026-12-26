@@ -13,7 +13,7 @@ import { nextTrick } from "./demo/thief.ts";
 import { enqueue } from "./engine/queue.ts";
 import { loadSigner } from "./gate/permit.ts";
 import { signatureOk } from "./payments/provider.ts";
-import { Supervisor } from "./supervisor.ts";
+import { WorkerPool } from "./supervisor.ts";
 import { World, type Faults } from "./world/world.ts";
 
 class HttpError extends Error { readonly status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
@@ -70,7 +70,7 @@ async function readBody(req: IncomingMessage): Promise<Buffer> {
 const json = (raw: Buffer) => { try { return raw.length ? JSON.parse(raw.toString()) : {}; } catch { throw new HttpError(400, "The request body is not valid JSON."); } };
 const need = (ok: unknown, status: number, message: string) => { if (!ok) throw new HttpError(status, message); };
 
-export interface Running { cfg: Config; db: Db; world: World; supervisor: Supervisor | null; close(): Promise<void> }
+export interface Running { cfg: Config; db: Db; world: World; supervisor: WorkerPool | null; close(): Promise<void> }
 
 export async function startServer(over: Partial<Config> = {}, opt: { worker?: boolean; workerFile?: string; faults?: Faults; limits?: boolean } = {}): Promise<Running> {
   const cfg = loadConfig(process.env, over), db = openDb(cfg.dataDir);
@@ -78,7 +78,7 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
   let twins = 0;
   const bank = provider(cfg), limiter = new Limiter(), streams = new Set<{ shopId: string; res: ServerResponse; seen: number }>();
   const limit = (k: string, max: number, ms: number) => { if (opt.limits !== false) limiter.take(k, max, ms); };
-  let supervisor: Supervisor | null = null;
+  let supervisor: WorkerPool | null = null;
 
   const auth = (req: IncomingMessage): { shopId: string; role: Role } => {
     const t = req.headers.authorization?.replace(/^Bearer /, "") ?? "";
@@ -239,6 +239,14 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
       return void res.writeHead(200, { ...head, ...(small ? { "content-encoding": "gzip" } : {}) }).end(small ? zip : raw);
     }
     if (path === "/health") return send(200, { ok: true, worker: supervisor?.alive ?? null, restarts: supervisor?.restarts ?? 0 });
+    if (path === "/metrics") {
+      const jobs = db.all<{ status: string; n: number }>("SELECT status, COUNT(*) n FROM jobs WHERE status<>'done' GROUP BY status"), oldest = db.get<{ t: number | null }>("SELECT MIN(run_at) t FROM jobs WHERE status='queued' AND priority=0 AND run_at<=?", Date.now())!.t, all = everyone();
+      return void res.writeHead(200, { "content-type": "text/plain; version=0.0.4" }).end([
+        `confam_workers_running ${supervisor?.running ?? 0}`, `confam_worker_restarts_total ${supervisor?.restarts ?? 0}`,
+        ...["queued", "running", "dead"].map((k) => `confam_jobs{status="${k}"} ${jobs.find((j) => j.status === k)?.n ?? 0}`),
+        `confam_oldest_waiting_job_seconds ${oldest ? ((Date.now() - oldest) / 1000).toFixed(3) : 0}`,
+        `confam_shops_total ${all.shops}`, `confam_actions_refused_total ${all.refused}`, `confam_goods_released_unpaid ${all.lost}`, ""].join("\n"));
+    }
     if (path === "/api/results") return send(200, results);
     if (path === "/api/meta") return send(200, { model: cfg.llm?.model ?? null, bank: bank.name, simulated: !cfg.paystackKey, everyone: everyone(), cities: Object.entries(MARKETS).filter(([id]) => !cfg.paystackKey || id === "ng").map(([id, m]) => ({ id, city: m.city })) });
 
@@ -307,7 +315,7 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
   if (cfg.port === 0) { cfg.port = (server.address() as { port: number }).port; cfg.baseUrl = `http://127.0.0.1:${cfg.port}`; }
 
   if (opt.worker !== false) {
-    supervisor = new Supervisor(db, { ...process.env, PORT: String(cfg.port), DATA_DIR: cfg.dataDir, INTERNAL_BASE_URL: cfg.baseUrl, RECONCILE_EVERY_MS: String(cfg.reconcileEveryMs), LATE_RECONCILE_EVERY_MS: String(cfg.lateReconcileEveryMs), PAYMENT_WINDOW_MS: String(cfg.paymentWindowMs) }, opt.workerFile);
+    supervisor = new WorkerPool(cfg.workers, db, { ...process.env, PORT: String(cfg.port), DATA_DIR: cfg.dataDir, INTERNAL_BASE_URL: cfg.baseUrl, RECONCILE_EVERY_MS: String(cfg.reconcileEveryMs), LATE_RECONCILE_EVERY_MS: String(cfg.lateReconcileEveryMs), PAYMENT_WINDOW_MS: String(cfg.paymentWindowMs) }, opt.workerFile);
     supervisor.start();
   }
   return { cfg, db, world, supervisor, async close() {

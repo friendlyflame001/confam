@@ -71,3 +71,16 @@ test("rewinding the log rebuilds the shop, at the end and in the middle", async 
     } finally { await L.stop(); }
   }
 });
+
+test("two worker processes share one queue, and one can die without anyone noticing", async () => {
+  const L = await lab({ processWorker: true, cfg: { workers: 2 } });
+  try {
+    const shops = await Promise.all(Array.from({ length: 12 }, () => L.shop("us")));
+    const done = Promise.all(shops.map(async (s) => { const o = await s.order(say); await s.pay(o.pay_account!, o.total); await s.status("dispatched", 30_000); return o.id; }));
+    setTimeout(() => L.supervisor!.kill(), 300);
+    for (const id of await done) assert.equal(L.shipments(id), 1);
+    assert.ok(L.supervisor!.restarts >= 1);
+    const text = await (await fetch(`${L.cfg.baseUrl}/metrics`)).text();
+    assert.match(text, /confam_goods_released_unpaid 0/); assert.match(text, /confam_workers_running [12]/);
+  } finally { await L.stop(); }
+});

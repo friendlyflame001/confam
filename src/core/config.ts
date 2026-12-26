@@ -14,6 +14,10 @@ export interface Config {
   llm: { baseUrl: string; apiKey: string; model: string; fallbackModel: string | null } | null;
   llmTimeoutMs: number;
   paymentWindowMs: number;
+  /** Worker processes sharing the queue. */
+  workers: number;
+  /** Jobs one worker process may have in progress at once. */
+  slots: number;
   reconcileEveryMs: number;
   /** After an order is paid or closed we keep looking for stray transfers, less often, for a day. */
   lateReconcileEveryMs: number;
@@ -55,6 +59,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, over: Partial<C
     llm,
     llmTimeoutMs: Number(env.LLM_TIMEOUT_MS ?? 15_000),
     paymentWindowMs: Number(env.PAYMENT_WINDOW_MS ?? 60 * 60_000),
+    slots: Math.min(256, Math.max(2, Math.trunc(Number(env.WORKER_SLOTS || 48)) || 48)),
+    workers: Math.min(32, Math.max(1, Math.trunc(Number(env.WORKERS || 1)) || 1)),
     reconcileEveryMs: Number(env.RECONCILE_EVERY_MS ?? 30_000),
     lateReconcileEveryMs: Number(env.LATE_RECONCILE_EVERY_MS ?? 10 * 60_000),
     ...over,

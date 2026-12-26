@@ -57,7 +57,8 @@ export class JobContext {
 export class Worker {
   readonly id = `w-${process.pid}-${randomBytes(3).toString("hex")}`;
   readonly #deps: Deps; readonly #slots: number; #active = new Set<Promise<void>>(); #sweeps = 0; #stop = false; #beat?: NodeJS.Timeout;
-  constructor(deps: Deps, slots = 16) { this.#deps = deps; this.#slots = slots; }
+  /** Slots mostly wait for a model or a bank to answer, so one process can hold many. */
+  constructor(deps: Deps, slots = deps.cfg.slots) { this.#deps = deps; this.#slots = slots; }
 
   async run() {
     this.#beat = setInterval(() => renew(this.#deps.db, this.id), LEASE_MS / 4);

@@ -1,0 +1,35 @@
+name: checks
+on: [push, pull_request]
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm test
+      - run: npm run eval:attacks
+  chaos:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run eval:chaos -- 60
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t confam .
+      - run: docker run -d --name confam -p 8080:8080 confam
+      - name: Place an order inside the container
+        run: |
+          for i in $(seq 30); do curl -fs localhost:8080/health && break; sleep 1; done
+          token=$(curl -fs -X POST localhost:8080/api/session -d '{}' | jq -r .customerToken)
+          curl -fs -X POST localhost:8080/api/messages -H "authorization: Bearer $token" -d '{"text":"I want 2 indigo shirts, deliver to 48 Bergen St, Brooklyn"}'
+          for i in $(seq 20); do sleep 1; status=$(curl -fs localhost:8080/api/state -H "authorization: Bearer $token" | jq -r .order.status); [ "$status" = awaiting_payment ] && exit 0; done
+          docker logs confam; exit 1

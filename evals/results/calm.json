@@ -1,7 +1,7 @@
 {
-  "ranAt": "2026-12-26T18:17:55.703Z",
+  "ranAt": "2026-12-26T22:57:26.276Z",
   "node": "v22.24.0",
-  "orders": 100,
+  "orders": 300,
   "faults": {
     "error": 0,
     "dropResponse": 0,
@@ -11,13 +11,13 @@
   "workerKills": 0,
   "jobsRetried": 0,
   "jobsResumed": 0,
-  "shippedExactlyOnce": 100,
-  "refundsChecked": 50,
+  "shippedExactlyOnce": 300,
+  "refundsChecked": 150,
   "payToDispatchMs": {
-    "p50": 81,
+    "p50": 82,
     "p95": 103,
-    "max": 105
+    "max": 123
   },
-  "seconds": 9,
+  "seconds": 21,
   "problems": []
 }

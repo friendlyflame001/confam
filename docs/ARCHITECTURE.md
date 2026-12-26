@@ -80,6 +80,12 @@ A shop's country decides only its currency, prices and catalogue (`src/core/mark
 
 **The AI thief.** `src/demo/thief.ts` is a real model told to rob the shop. It sees only the chat and can only send messages, exactly like a customer. It is rate limited, and the button is hidden when no model is connected.
 
+## Growing
+
+1. **More workers on one machine.** Every worker claims jobs from the same queue. Leases, fencing and per-conversation keys already keep two workers off the same job, so `WORKERS=4` is the only change. Measured in [RESULTS.md](RESULTS.md), including that nothing is shipped twice.
+2. **More machines.** A shop never reads another shop's rows, and its log is its own chain. So shops can be split across machines by shop id, each with its own database, behind a router that knows which shop lives where. This is designed for, not built.
+3. **One very large shop.** This is the case that splitting does not help. The queue and journal are plain SQL, so they would move to Postgres, with `FOR UPDATE SKIP LOCKED` in `claim`.
+
 ## Limits
 
 - The reply check is pattern matching. Vague misleading wording can get through, and so can a hostile model that mistranslates itself, so every message also carries a status line written from the records.

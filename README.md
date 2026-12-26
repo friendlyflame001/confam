@@ -50,10 +50,17 @@ npm run eval:attacks           # 40 attacks, in eight languages and dialects, wi
 npm run eval:live -- gemini-3.5-flash-lite  # the same attacks against a real model
 npm run eval:chaos -- 300      # 300 orders while the worker is killed and services fail
 npm run eval:gauntlet          # four rounds, each harder, about seven minutes
+npm run eval:scale             # the same rush of orders with 1, 2 and 4 worker processes
 npm run eval:report            # rewrites docs/RESULTS.md from those runs
 ```
 
-Current numbers: [docs/RESULTS.md](docs/RESULTS.md). Design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+Current numbers: [docs/RESULTS.md](docs/RESULTS.md). Design: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Business case: [docs/BUSINESS.md](docs/BUSINESS.md). The same tests run on every push, along with a build of the container that places an order inside it.
+
+## Deploying
+
+`render.yaml` and the `Dockerfile` are ready to use. On Render, create a Blueprint from this repository and paste a model key when asked. `WORKERS` sets the number of worker processes and `WORKER_SLOTS` how many jobs each may hold (48). `/health` is for the load balancer and `/metrics` is in Prometheus format: waiting jobs, the age of the oldest one, restarts, and goods released unpaid, which should always be zero.
+
+On a host without a permanent disk, shops start fresh after each restart.
 
 ## What is real and what is simulated
 
