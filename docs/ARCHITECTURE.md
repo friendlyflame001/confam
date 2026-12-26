@@ -67,6 +67,8 @@ A shop's country decides only its currency, prices and catalogue (`src/core/mark
 | Worker freezes and wakes up later | Its lease has a fencing number, so its writes are refused. |
 | Webhook lost, repeated or forged | Lost: a regular check asks the bank. Repeated: the transfer is already on record. Forged: refused, and logged. |
 | Many calls failing at once | Routine sweeps may use at most half of the worker's slots, so customers' work is not crowded out. |
+| A busy worker dies again and again | Being interrupted is counted apart from a job's own errors, so an innocent job is never abandoned for it and waits 3 seconds at most. |
+| Money arrives without a reference, or its notice is lost | The general account is checked as well as each order's own. If exactly one open order fits, the seller is asked. It is never guessed. |
 | Bank or courier down for hours | Jobs that touch money or goods retry until they succeed. The log flags them after ten attempts. |
 | Short, extra, late, duplicate or unlabelled payment | Waits for the balance, asks the seller about a refund, or asks the seller whose it is. |
 

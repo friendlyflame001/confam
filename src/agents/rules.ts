@@ -77,7 +77,7 @@ export class RulesBrain implements Brain {
     }
     if (agent === "payment") {
       if (!tried("check_bank") && o?.status === "awaiting_payment") return { name: "check_bank", args: {} };
-      const loose = s.looseCredits.find((c) => c.amount === o?.total);
+      const loose = s.looseCredits.find((c) => c.amount === (o ? o.total - s.received : 0));
       if (loose && o?.status === "awaiting_payment" && !tried("attach_payment")) return { name: "attach_payment", args: { credit_id: loose.id } };
       if (tried("attach_payment")) return reply("I can see a transfer that came in without a reference. I've asked the seller to confirm it's yours, and I'll message you here.");
       return reply(standing(s));

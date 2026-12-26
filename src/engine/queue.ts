@@ -5,7 +5,7 @@ export interface Job {
   attempts: number; fence: number; lease_owner: string; created_at: number;
 }
 export const LEASE_MS = 15_000;
-export const MAX_ATTEMPTS = 10;
+export const MAX_ERRORS = 10;
 /** Only chat replies are ever abandoned. Anything touching money or goods retries until it succeeds. */
 const MAY_GIVE_UP = new Set(["chat"]);
 
@@ -46,16 +46,21 @@ export function assertHeld(db: Db, j: Job) {
 }
 export const finish = (db: Db, j: Job) =>
   db.run("UPDATE jobs SET status='done', lease_owner=NULL WHERE id=? AND fence=?", j.id, j.fence);
+/** Only the job's own errors count towards giving up. Being interrupted by a crash is not its fault. */
 export function fail(db: Db, j: Job, error: string): "retry" | "stuck" {
-  const dead = j.attempts >= MAX_ATTEMPTS && MAY_GIVE_UP.has(j.kind);
-  const delay = Math.min(10_000, 200 * 2 ** Math.min(20, j.attempts - 1)) * (0.5 + Math.random() / 2);
-  db.run("UPDATE jobs SET status=?, run_at=?, last_error=?, lease_owner=NULL WHERE id=? AND fence=?",
-    dead ? "dead" : "queued", Math.round(Date.now() + delay), error.slice(0, 400), j.id, j.fence);
-  return j.attempts === MAX_ATTEMPTS || dead ? "stuck" : "retry";
+  const errors = (db.get<{ errors: number }>("SELECT errors FROM jobs WHERE id=?", j.id)?.errors ?? 0) + 1;
+  const dead = errors >= MAX_ERRORS && MAY_GIVE_UP.has(j.kind);
+  const delay = Math.min(10_000, 200 * 2 ** Math.min(20, errors - 1)) * (0.5 + Math.random() / 2);
+  db.run("UPDATE jobs SET status=?, run_at=?, errors=?, last_error=?, lease_owner=NULL WHERE id=? AND fence=?",
+    dead ? "dead" : "queued", Math.round(Date.now() + delay), errors, error.slice(0, 400), j.id, j.fence);
+  return errors === MAX_ERRORS || dead ? "stuck" : "retry";
 }
-/** Called by the supervisor the moment a worker process dies, so work resumes without waiting for the lease. */
+/**
+ * Called by the supervisor the moment a worker process dies, so work resumes without waiting for the lease.
+ * A job that keeps being there when workers die waits a little, up to 3 seconds, in case it is the cause.
+ */
 export const releaseLeases = (db: Db, owner: string) =>
   Number(db.run(
     `UPDATE jobs SET status='queued', lease_owner=NULL,
-       run_at=CASE WHEN attempts>3 THEN ?+MIN(60000, 100*(1<<MIN(attempts-3,10))) ELSE run_at END
+       run_at=CASE WHEN attempts-errors>3 THEN ?+MIN(3000, 100*(1<<MIN(attempts-errors-3,10))) ELSE run_at END
      WHERE lease_owner=? AND status='running'`, Date.now(), owner).changes);

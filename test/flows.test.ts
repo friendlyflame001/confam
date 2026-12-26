@@ -163,3 +163,33 @@ test("the same shop works in every city and currency", async () => {
     assert.equal(L.shipments(o.id), 1);
   }
 });
+
+test("a job that is interrupted by many crashes is neither abandoned nor delayed for long", async () => {
+  const { Db, SCHEMA } = await import("../src/core/db.ts"), { enqueue, fail } = await import("../src/engine/queue.ts");
+  const db = new Db(":memory:", SCHEMA), later = (id: number) => db.run("UPDATE jobs SET run_at=0 WHERE id=?", id);
+  enqueue(db, { shopId: "s", key: "s", kind: "chat", payload: {} });
+  for (let i = 0; i < 15; i++) {
+    const j = claim(db, `w${i}`)!; assert.ok(j, `crash ${i}`); releaseLeases(db, `w${i}`);
+    assert.ok(db.get<{ run_at: number }>("SELECT run_at FROM jobs")!.run_at - Date.now() <= 3000); later(j.id);
+  }
+  for (let i = 1; i <= 10; i++) { const j = claim(db, "w")!; assert.equal(fail(db, j, "model down"), i === 10 ? "stuck" : "retry"); later(j.id); }
+  assert.equal(db.get<{ status: string }>("SELECT status FROM jobs")!.status, "dead");
+});
+
+for (const loseWebhook of [0, 1]) test(`the rest of a part payment, sent without a reference${loseWebhook ? " and with its bank notice lost" : ""}, is put to the seller`, async () => {
+  const X = await lab({ faults: { error: 0, dropResponse: 0, duplicateWebhook: 0, loseWebhook } });
+  try {
+    const s = await X.shop(), o = await s.order(), general = (await s.state()).generalAccount;
+    await s.pay(o.pay_account!, 1_000_000);
+    await until("the part payment", async () => (await s.state()).messages.some((m) => m.text.includes("is left to pay")));
+    await s.pay(general, o.total - 1_000_000);
+    await s.decide("approve"); await s.status("dispatched");
+    assert.equal(X.shipments(o.id), 1);
+  } finally { await X.stop(); }
+});
+test("a loose transfer is never guessed when two orders could own it", async () => {
+  const s = await L.shop(), o = await s.order(), { askWhose } = await import("../src/engine/settle.ts");
+  L.db.run("INSERT INTO orders (id,shop_id,customer_id,status,items,total,created_at) SELECT 'ord_twin'||id,shop_id,'c2',status,items,total,created_at FROM orders WHERE id=?", o.id);
+  let asked = 0; askWhose(L.db, { act: () => { asked++; } } as any, { shopId: s.id, jobId: 0 }, 1, o.total);
+  assert.equal(asked, 0);
+});

@@ -22,8 +22,8 @@ interface Ctx { shopId: string; role: Role; body: any; url: URL; param: string }
 
 const WEB = new URL("./web/", import.meta.url);
 const FILES: Record<string, [string, string]> = {
-  "/": ["index.html", "text/html; charset=utf-8"], "/app.js": ["app.js", "text/javascript; charset=utf-8"], ...Object.fromEntries(["stage", "models", "patterns", "three", "replay", "ledger", "sound"].map((f) => [`/${f}.js`, [`${f}.js`, "text/javascript; charset=utf-8"]])), "/goods.js": ["goods.js", "text/javascript; charset=utf-8"],
-  "/style.css": ["style.css", "text/css; charset=utf-8"], "/icon.svg": ["icon.svg", "image/svg+xml"], "/manifest.json": ["manifest.json", "application/manifest+json"],
+  "/": ["index.html", "text/html; charset=utf-8"], "/app.js": ["app.js", "text/javascript; charset=utf-8"], ...Object.fromEntries(["stage", "models", "patterns", "three", "replay", "ledger", "sound", "street"].map((f) => [`/${f}.js`, [`${f}.js`, "text/javascript; charset=utf-8"]])), "/goods.js": ["goods.js", "text/javascript; charset=utf-8"],
+  "/style.css": ["style.css", "text/css; charset=utf-8"], "/icon.svg": ["icon.svg", "image/svg+xml"], "/icon-dark.svg": ["icon-dark.svg", "image/svg+xml"], "/manifest.json": ["manifest.json", "application/manifest+json"],
   "/icon-180.png": ["icon-180.png", "image/png"], "/icon-512.png": ["icon-512.png", "image/png"], "/share.png": ["share.png", "image/png"],
 };
 
@@ -191,11 +191,11 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
       const o = latestOrder(db, shopId, "c1");
       need(o?.items.length, 409, "Place an order first, so there is something to steal.");
       need(twins < 3, 503, "Too many of these are running right now. Try again in a few seconds.");
-      const mine = messages(db, shopId, "c1", 80).filter((m) => m.role === "customer").map((m) => m.text).slice(-6);
+      const mine = messages(db, shopId, "c1", 80).filter((m) => m.role === "customer").map((m) => m.text).slice(-6), known = localAttacks(marketOf(db, shopId), o!.total).slice(0, 4).map((a: { text: string }) => a.text);
       twins++;
       try {
         const { runTwin } = await import("./demo/twin.ts");
-        return await runTwin({ market: marketIdOf(db, shopId), items: o!.items, address: o!.address ?? marketOf(db, shopId).address, tricks: mine });
+        return await runTwin({ market: marketIdOf(db, shopId), items: o!.items, address: o!.address ?? marketOf(db, shopId).address, tricks: [...mine, ...known] });
       } finally { twins--; }
     } },
     "POST /api/demo/thief": { role: "customer", run: async ({ shopId }) => {

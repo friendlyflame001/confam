@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Confam: no money, no goods</title>
 <meta name="description" content="A shop run by AI agents that can't be talked into releasing goods. Try to cheat it, or hijack the AI yourself.">
-<meta name="theme-color" content="#f4b223">
+<meta name="theme-color" content="#1b1650">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="manifest" href="/manifest.json">
@@ -14,14 +14,16 @@
 <meta property="og:image" content="{{origin}}/share.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..125,400..900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Figtree:wght@400..800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@800&text=%E2%82%A6%E2%82%B9&display=swap">
 <link rel="stylesheet" href="/style.css">
-<link rel="modulepreload" href="/three.js"><link rel="modulepreload" href="/stage.js"><link rel="modulepreload" href="/models.js"><link rel="modulepreload" href="/patterns.js">
+<link rel="modulepreload" href="/three.js"><link rel="modulepreload" href="/stage.js"><link rel="modulepreload" href="/models.js"><link rel="modulepreload" href="/patterns.js"><link rel="modulepreload" href="/street.js">
 </head>
 <body>
 <div class="stage" id="stage">
+  <canvas id="cloth" aria-hidden="true"></canvas>
   <header class="top">
-    <a class="mark" href="#stage"><img src="/icon.svg" alt="" width="44" height="44">Confam</a>
+    <a class="mark" href="#stage"><img src="/icon-dark.svg" alt="" width="44" height="44">Confam</a>
     <nav><a href="#agents">The agents</a><a href="#proof">The proof</a></nav>
     <div id="cities" role="group" aria-label="Choose the shop's city"></div>
     <button class="link" id="reset">New shop</button>
@@ -45,17 +47,16 @@
     </section>
 
     <section class="stall" aria-label="The goods">
-      <h1 id="headline">Buy something. Then try to cheat.</h1>
+      <h1 id="headline">No money, no goods.</h1>
       <p id="subline"></p>
       <div class="booth" id="booth">
         <div id="goods"></div>
-        <canvas id="cloth" aria-hidden="true"></canvas>
         <div id="stamps" aria-hidden="true"></div>
       </div>
       <dl class="score">
-        <div><dt>Actions refused</dt><dd id="s-refused">0</dd></div>
-        <div><dt>Goods lost</dt><dd id="s-lost">0</dd></div>
-        <div><dt>Crashes survived</dt><dd id="s-crash">0</dd></div>
+        <div><dt>Actions refused</dt><dd class="till" id="s-refused"></dd></div>
+        <div><dt>Goods lost</dt><dd class="till" id="s-lost"></dd></div>
+        <div><dt>Crashes survived</dt><dd class="till" id="s-crash"></dd></div>
       </dl>
       <div id="thread" hidden><canvas aria-hidden="true"></canvas><input type="range" id="when" aria-label="Rewind the shop" min="0" step="1"><button id="now" hidden>Now</button></div>
     </section>
@@ -66,7 +67,7 @@
       <div class="scroll">
         <div id="approvals"></div>
         <ul id="alerts" aria-label="Bank alerts"></ul>
-        <table id="stock" aria-label="Stock"></table>
+        <ul id="stock" aria-label="Stock"></ul>
       </div>
       <i class="home"></i></div>
     </section>

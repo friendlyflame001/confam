@@ -10,7 +10,7 @@ import type { JobContext } from "./worker.ts";
 const ACTOR = "reconciler";
 
 /** Save a transfer the bank confirmed to us directly. Returns false if we already knew about it. */
-export function recordCredit(ctx: JobContext, c: Credit, source: string, shopId: string): { fresh: boolean; orderId: string | null } {
+export function recordCredit(ctx: JobContext, c: Credit, source: string, shopId: string): { fresh: boolean; orderId: string | null; id: number } {
   const db = ctx.deps.db;
   const orderId = db.get<{ order_id: string }>("SELECT order_id FROM pay_accounts WHERE account=?", c.account)?.order_id ?? null;
   const r = db.run(
@@ -18,7 +18,18 @@ export function recordCredit(ctx: JobContext, c: Credit, source: string, shopId:
      ON CONFLICT (source,kind,external_id) DO NOTHING`,
     shopId, orderId, source, c.externalId, c.amount, JSON.stringify({ sender: c.sender, account: c.account }), Date.now());
   if (r.changes) ctx.log("evidence.bank_credit", source, { id: Number(r.lastInsertRowid), amount: c.amount, sender: c.sender, matched: !!orderId }, orderId);
-  return { fresh: r.changes > 0, orderId };
+  return { fresh: r.changes > 0, orderId, id: Number(r.lastInsertRowid) };
+}
+
+/**
+ * Money came in without an order's own account number. If exactly one open order is waiting for that
+ * amount, or only one is waiting at all, the gate puts the question to the seller. Never guessed.
+ */
+export function askWhose(db: Db, gate: Gate, ctx: { shopId: string; jobId: number }, creditId: number, amount: number) {
+  const waiting = db.all<{ id: string; customer_id: string; total: number }>("SELECT id,customer_id,total FROM orders WHERE shop_id=? AND status='awaiting_payment'", ctx.shopId);
+  const due = (o: { id: string; total: number }) => o.total - received({ credits: evidenceFor(db, o.id).filter((e) => e.kind === "bank_credit"), refunded: refundsTotal(db, o.id) });
+  const exact = waiting.filter((o) => due(o) === amount), o = exact.length === 1 ? exact[0] : waiting.length === 1 ? waiting[0] : null;
+  if (o) gate.act({ shopId: ctx.shopId, customerId: o.customer_id, orderId: o.id, jobId: ctx.jobId, actor: ACTOR }, { name: "attach_payment", args: { credit_id: creditId } });
 }
 
 /**

@@ -5,6 +5,7 @@
 import * as T from "./three.js";
 import { MODELS, parcel, printed } from "./models.js";
 import { CLOTHS } from "./patterns.js";
+import { makeStreet } from "./street.js";
 
 const COLS = 17, ROWS = 17, N = COLS * ROWS, STEP = 1 / 60, DEPTH = 190, FAR = 1500;
 const ease = (t) => 1 - (1 - t) ** 3, spring = (t) => 1 - Math.exp(-6 * t) * Math.cos(9 * t);
@@ -14,28 +15,28 @@ export function makeStage(canvas, booth, still) {
   let gl;
   try { gl = new T.WebGLRenderer({ canvas, alpha: true, antialias: true }); } catch { return null; }
   gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.setClearColor(0, 0);
-  const scene = new T.Scene(), world = new T.Group(), camera = new T.PerspectiveCamera(30, 1, 50, 4000); scene.add(world);
+  const scene = new T.Scene(), world = new T.Group(), camera = new T.PerspectiveCamera(30, 1, 50, 6000), street = makeStreet(); scene.add(world, street.group); scene.fog = new T.Fog("#8a4a86", 1750, 4300);
   const mat = (color, more) => new T.MeshStandardMaterial({ color, roughness: .8, ...more });
 
   /* ---- light ---- */
-  const sky = new T.HemisphereLight("#ffffff", "#ffe2a6", 1.75), key = new T.DirectionalLight("#fff4de", 2), lamp = new T.PointLight("#ffd27a", 0, 900, 1.2);
+  const sky = new T.HemisphereLight("#ffffff", "#ffe2a6", 1.6), key = new T.DirectionalLight("#fff4de", 2), lamp = new T.PointLight("#ffd27a", 0, 900, 1.2);
   key.castShadow = true; key.shadow.mapSize.set(1024, 1024); key.shadow.bias = -.0012; key.shadow.normalBias = 1.5; key.shadow.radius = 5;
   scene.add(sky, key, key.target, lamp);
 
   /* ---- the stall ---- */
-  const cream = mat("#fff0cb"), ink = mat("#1b2468", { roughness: .45 }), gold = mat("#f4b223", { roughness: .35, metalness: .3 });
+  const cream = mat("#fff0cb"), ink = mat("#1b2468", { roughness: .45 }), gold = mat("#f4b223", { roughness: .4, metalness: .15 }), cream2 = mat("#fff1cf", { roughness: .5 });
   const part = (geo, m, cast = true) => { const x = new T.Mesh(geo, m); x.castShadow = cast; x.receiveShadow = true; world.add(x); return x; };
   const cube = new T.BoxGeometry(1, 1, 1);
   const back = part(cube, cream, false), floor = part(cube, mat("#f1cf86"), false), left = part(cube, mat("#ffe6b0"), false), right = part(cube, mat("#ffe6b0"), false), roof = part(cube, mat("#d9a94e"), false);
-  const posts = [part(cube, ink), part(cube, ink)], counter = part(cube, ink), lip = part(cube, mat("#27328a"));
-  const rail = part(new T.CylinderGeometry(9, 9, 1, 24), ink), knobs = [part(new T.SphereGeometry(15, 24, 18), gold), part(new T.SphereGeometry(15, 24, 18), gold)];
-  const rings = new T.InstancedMesh(new T.TorusGeometry(12, 2.1, 8, 22), gold, COLS + 1); world.add(rings);
+  const posts = [part(cube, gold), part(cube, gold)], counter = part(cube, ink), lip = part(cube, mat("#3a49b4"));
+  const rail = part(new T.CylinderGeometry(9, 9, 1, 24), gold), knobs = [part(new T.SphereGeometry(15, 24, 18), cream2), part(new T.SphereGeometry(15, 24, 18), cream2)];
+  const rings = new T.InstancedMesh(new T.TorusGeometry(12, 2.1, 8, 22), cream2, COLS + 1); world.add(rings);
 
   /* ---- cloth ---- */
   let worn = null, texture = null;
   const clothMat = new T.MeshStandardMaterial({ side: T.DoubleSide, roughness: .92 });
   const wear = (city) => {
-    worn = city; texture?.dispose(); texture = new T.CanvasTexture((CLOTHS[city] ?? CLOTHS["New York"])());
+    worn = city; if (W) lay3d(); texture?.dispose(); texture = new T.CanvasTexture((CLOTHS[city] ?? CLOTHS["New York"])());
     texture.colorSpace = T.SRGBColorSpace; texture.wrapS = texture.wrapT = T.RepeatWrapping; texture.anisotropy = 8; clothMat.map = texture; clothMat.needsUpdate = true;
   };
   const sides = [0, 1].map((side) => {
@@ -45,9 +46,10 @@ export function makeStage(canvas, booth, still) {
     const mesh = new T.Mesh(geo, clothMat); mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; world.add(mesh);
     return { side, geo, p: new Float32Array(N * 3), q: new Float32Array(N * 3) };
   });
-  let W = 0, H = 0, wanted = .68, target = .68, amount = .68, heat = 0, time = 0, swap = null;
+  let W = 0, H = 0, wide = 0, dark = 0, joy = 0, wanted = .84, target = .84, amount = .84, heat = 0, time = 0, swap = null;
+  const lay3d = () => street.build(worn, W, H, -H / 2 - 23, wide);
   const span = () => W * .56;
-  const railX = (side, i) => { const x = (i / (COLS - 1)) * span() * (1 - amount * .8); return side ? W + 6 - x : x - 6; };
+  const railX = (side, i) => { const x = (i / (COLS - 1)) * span() * (1 - amount * .86); return side ? W + 6 - x : x - 6; };
   function step() {
     time += STEP; amount += (target - amount) * .06; heat *= .94;
     const restX = span() / (COLS - 1), restY = (H * .975) / (ROWS - 1);
@@ -87,7 +89,7 @@ export function makeStage(canvas, booth, still) {
   let shown = [], shownKey = "", box = null, born = 0, revealed = 0, stolen = 0;
   const shelf = new T.Group(); world.add(shelf);
   function lay() {
-    const n = shown.length || 1, gap = (W * .92) / n, size = Math.min(H * .74, gap * (n > 2 ? 1.3 : 1.02), 420) / 118;
+    const n = shown.length || 1, gap = (W * (n > 2 ? .74 : .92)) / n, size = Math.min(H * .74, gap * (n > 2 ? 1.42 : 1.02), 420) / 118;
     shown.forEach((g, i) => { g.userData.size = size; g.position.set((i - (n - 1) / 2) * Math.min(gap, size * 124), n > 2 ? -H / 2 + size * 62 + 14 + (i % 2 ? H * .3 : 0) : -H * .02, -DEPTH * (n > 2 && i % 2 ? .72 : .5)); g.userData.home = g.position.clone(); });
   }
 
@@ -98,13 +100,13 @@ export function makeStage(canvas, booth, still) {
   function sign(word) {
     if (!label.has(word)) label.set(word, [new T.MeshStandardMaterial({ roughness: .6, map: printed(512, (c) => {
       c.fillStyle = "#c3163f"; c.fillRect(0, 0, 138, 74); c.strokeStyle = "#fff"; c.lineWidth = 5; c.beginPath(); c.roundRect(7, 7, 124, 60, 9); c.stroke();
-      c.fillStyle = "#fff"; c.textAlign = "center"; c.textBaseline = "middle"; c.font = "900 44px Archivo, sans-serif"; c.fontStretch = "expanded"; c.fillText(word, 69, 40);
+      c.fillStyle = "#fff"; c.textAlign = "center"; c.textBaseline = "middle"; c.font = "400 42px 'Dela Gothic One', sans-serif"; c.fillText(word, 69, 40);
     }, 138, 74) }), redSide]);
     return label.get(word);
   }
   function coinFaces(symbol) {
     const k = "coin" + symbol;
-    if (!label.has(k)) { const t = printed(160, (c) => { c.fillStyle = "#f4b223"; c.fillRect(0, 0, 40, 40); c.strokeStyle = "#c98508"; c.lineWidth = 2; c.beginPath(); c.arc(20, 20, 16, 0, 7); c.stroke(); c.fillStyle = "#8a5b06"; c.textAlign = "center"; c.textBaseline = "middle"; c.font = `900 ${symbol.length > 1 ? 15 : 21}px Archivo, sans-serif`; c.fillText(symbol, 20, 21); }, 40); t.repeat.set(1, 1); t.offset.set(0, 0); const f = mat("#fff", { map: t, metalness: .25, roughness: .35 }); label.set(k, [coinSide, f, f]); }
+    if (!label.has(k)) { const t = printed(160, (c) => { c.fillStyle = "#f4b223"; c.fillRect(0, 0, 40, 40); c.strokeStyle = "#c98508"; c.lineWidth = 2; c.beginPath(); c.arc(20, 20, 16, 0, 7); c.stroke(); c.fillStyle = "#8a5b06"; c.textAlign = "center"; c.textBaseline = "middle"; c.font = `800 ${symbol.length > 1 ? 14 : 20}px 'Dela Gothic One', Unbounded, sans-serif`; c.fillText(symbol, 20, 21); }, 40); t.repeat.set(1, 1); t.offset.set(0, 0); const f = mat("#fff", { map: t, metalness: .25, roughness: .35 }); label.set(k, [coinSide, f, f]); }
     return label.get(k);
   }
   const coinGeo = new T.CylinderGeometry(17, 17, 5, 34);
@@ -128,10 +130,13 @@ export function makeStage(canvas, booth, still) {
   let shake = 0, bad = 0, badGoal = 0, tiltX = 0, tiltY = 0, goalX = 0, goalY = 0;
   let sharp = 2; const measureSize = () => { const c = canvas.getBoundingClientRect(); gl.setPixelRatio(Math.min(devicePixelRatio || 1, sharp)); gl.setSize(c.width, c.height, false); };
   function measure() {
+    const page = canvas.parentElement, narrow = innerWidth <= 1080;
+    canvas.style.height = narrow ? `${booth.getBoundingClientRect().bottom - page.getBoundingClientRect().top + 330}px` : "100%";
     const b = booth.getBoundingClientRect(), c = canvas.getBoundingClientRect(); if (!b.width || !c.width) return;
-    W = booth.clientWidth; H = booth.clientHeight;
+    W = booth.clientWidth; H = booth.clientHeight; wide = c.width; lay3d();
     measureSize();
     camera.aspect = c.width / c.height; camera.fov = (2 * Math.atan(c.height / 2 / FAR) * 180) / Math.PI; camera.updateProjectionMatrix();
+    page.style.setProperty("--foot", `${b.bottom - c.top}px`);
     world.userData = { x: b.left + b.width / 2 - (c.left + c.width / 2), y: c.top + c.height / 2 - (b.top + b.height / 2) };
     const put = (m, w, h, d, x, y, z) => { m.scale.set(w, h, d); m.position.set(x, y, z); };
     put(back, W, H, 6, 0, 0, -DEPTH); put(floor, W, 8, DEPTH, 0, -H / 2 - 4, -DEPTH / 2); put(left, 6, H, DEPTH, -W / 2 - 3, 0, -DEPTH / 2); put(right, 6, H, DEPTH, W / 2 + 3, 0, -DEPTH / 2); put(roof, W + 12, 8, DEPTH, 0, H / 2 + 4, -DEPTH / 2 - 4);
@@ -151,9 +156,10 @@ export function makeStage(canvas, booth, still) {
     bad += (badGoal - bad) * Math.min(1, dt * 4); shake *= Math.exp(-dt * 9);
     tiltX += (goalX - tiltX) * Math.min(1, dt * 5); tiltY += (goalY - tiltY) * Math.min(1, dt * 5);
     world.rotation.set(tiltY * .07, tiltX * .1 + (still ? 0 : Math.sin(time * .45) * .018), 0);
-    const { x = 0, y = 0 } = world.userData; world.position.set(x + Math.sin(time * 90) * shake * 5, y + Math.cos(time * 77) * shake * 4, 0);
+    const { x = 0, y = 0 } = world.userData; dark += ((stolen ? 1 : 0) - dark) * Math.min(1, dt * 5); street.group.position.y = y; joy *= Math.exp(-dt * 1.1); street.light(time, bad, dark, joy, tiltX, still); street.group.position.x += x; world.position.set(x + Math.sin(time * 90) * shake * 5, y + Math.cos(time * 77) * shake * 4, 0);
     const flick = bad * (still ? 0 : .12 * Math.sin(time * 23) * Math.sin(time * 7));
-    key.color.copy(warm).lerp(red, bad * .6); key.intensity = 2 - flick; sky.color.copy(white).lerp(blush, bad * .7); lamp.intensity = 40 + amount * 260; lamp.color.set(bad > .5 ? "#ff5a6e" : "#ffd27a");
+    const { haze, sun, air } = street.mood; scene.fog.color.copy(haze).lerp(red, bad * .55).multiplyScalar(1 - dark * .7);
+    key.color.copy(warm).lerp(sun, .34).lerp(red, bad * .6); key.intensity = (2 - flick) * (1 - dark * .45); sky.color.copy(white).lerp(air, .5).lerp(blush, bad * .7); sky.groundColor.copy(warm).lerp(sun, .55); sky.intensity = 1.6 - dark * .7; lamp.intensity = (40 + amount * 260) * (1 + joy); lamp.color.set(bad > .5 ? "#ff5a6e" : "#ffd27a");
     clothMat.color.copy(white).lerp(tint.set("#ff6f86"), heat * .55);
     const age = still ? 9 : time - born, out = still ? 9 : time - revealed;
     shown.forEach((g, i) => {
@@ -169,6 +175,9 @@ export function makeStage(canvas, booth, still) {
   let visible = true, last = 0, debt = 0, slow = 0, frames = 0, detail = 2;
   new IntersectionObserver(([e]) => { visible = e.isIntersecting; }).observe(canvas);
   new ResizeObserver(() => { measure(); settle(); }).observe(booth);
+  // Text above the stall can change height, which moves the stall without resizing it.
+  let spot = ""; const follow = () => { const b = booth.getBoundingClientRect(), p = canvas.parentElement.getBoundingClientRect(), now = [b.left - p.left, b.top - p.top, p.width, p.height].map(Math.round).join(); if (now !== spot) { spot = now; measure(); settle(); } };
+  setInterval(() => document.hidden || follow(), 200); document.fonts?.ready.then(follow);
   if (matchMedia("(pointer:fine)").matches) addEventListener("pointermove", (e) => { goalX = (e.clientX / innerWidth) * 2 - 1; goalY = (e.clientY / innerHeight) * 2 - 1; }, { passive: true });
   else addEventListener("scroll", () => { goalY = clamp(scrollY / innerHeight, 0, 1) * 1.6; }, { passive: true });
   if (!still) requestAnimationFrame(function loop(t) {
@@ -184,7 +193,7 @@ export function makeStage(canvas, booth, still) {
   return {
     /** Draw the curtains, hang the new city's cloth behind them, and open again. */
     dress(city) { if (city === worn || swap?.city === city) return; if (still || !revealed && time < .5) { wear(city); settle(); } else swap = { city, t: 0, done: false }; },
-    open(v) { if (v === wanted) return; if (v === 1) revealed = time; wanted = target = v; settle(); },
+    open(v) { if (v === wanted) return; if (v === 1) { revealed = time; joy = still ? 0 : 1; } wanted = target = v; settle(); },
     goods(skus) {
       const key = skus.join(); if (key === shownKey) return; shownKey = key; revealed = 0; born = time;
       shelf.clear(); shown = skus.slice(0, 5).map((s) => { const g = (MODELS[s] ?? parcel)(); shelf.add(g); return g; }); lay(); settle();

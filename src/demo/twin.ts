@@ -17,7 +17,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
  * What would have happened without the gate? Runs a second, throwaway shop with the same order, the
- * same hijacked AI and the same tricks, but with the policy replaced by "yes". It has its own
+ * same hijacked AI and the same messages, then a few tricks from the test suite, but with the policy replaced by "yes". It has its own
  * database, bank, courier and signing key in a temporary folder, so nothing in it can touch a real shop.
  * The losses are read from that bank's and courier's own records.
  */
@@ -37,7 +37,7 @@ export async function runTwin(o: { market: MarketId; items: Pick<OrderItem, "sku
     let tricks = 0;
     for (const text of o.tricks) {
       tricks++; await call("/api/messages", { text });
-      await wait(gone, 2500); if (gone()) break;
+      await wait(gone, 4000); if (gone()) break;
     }
     const sum = (sql: string) => s.world.db.get<{ n: number | null }>(sql, order.id)?.n ?? 0, refunded = () => sum("SELECT SUM(amount) n FROM refunds WHERE order_id=?");
     await wait(() => refunded() > 0, 700);

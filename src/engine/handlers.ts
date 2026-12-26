@@ -3,7 +3,7 @@ import { parseAction } from "../gate/actions.ts";
 import { http } from "../payments/provider.ts";
 import { handleChat } from "./chat.ts";
 import { enqueue } from "./queue.ts";
-import { recordCredit, settle } from "./settle.ts";
+import { askWhose, recordCredit, settle } from "./settle.ts";
 import type { JobContext } from "./worker.ts";
 
 type Handler = (ctx: JobContext) => Promise<void>;
@@ -50,6 +50,7 @@ export const HANDLERS: Record<string, Handler> = {
     ctx.tx("record", () => {
       const r = recordCredit(ctx, c, bank.name, shopId);
       if (r.fresh && r.orderId) settle(db, gate, { shopId, jobId: ctx.job.id }, r.orderId, c.amount, true);
+      else if (r.fresh) askWhose(db, gate, { shopId, jobId: ctx.job.id }, r.id, c.amount);
     });
   },
 
@@ -59,10 +60,14 @@ export const HANDLERS: Record<string, Handler> = {
     const o = getOrder(db, orderId)!;
     if (!o.pay_account || Date.now() - o.created_at > 24 * 3_600_000) return;
     const found = await ctx.step("list", () => bank.list(o.pay_account!));
+    // Money sent to the shop's general account can lose its webhook too.
+    const general = db.get<{ g: string }>("SELECT general_account g FROM shops WHERE id=?", shopId)!.g;
+    const loose = o.status === "awaiting_payment" ? await ctx.step("list_general", () => bank.list(general)) : [];
     ctx.tx("record", () => {
-      for (const c of found.filter((c) => c.settled)) {
+      for (const c of [...found, ...loose].filter((c) => c.settled)) {
         const r = recordCredit(ctx, c, bank.name, shopId);
         if (r.fresh && r.orderId) settle(db, gate, { shopId, jobId: ctx.job.id }, r.orderId, c.amount, true);
+        else if (r.fresh) askWhose(db, gate, { shopId, jobId: ctx.job.id }, r.id, c.amount);
       }
       const every = getOrder(db, orderId)!.status === "awaiting_payment" ? cfg.reconcileEveryMs : cfg.lateReconcileEveryMs;
       enqueue(db, { shopId, key: `reconcile:${orderId}`, kind: "reconcile", payload: { orderId }, runAt: Date.now() + every });
