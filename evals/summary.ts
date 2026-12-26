@@ -8,7 +8,7 @@ if (live.length) out.push("## Real AI models", "", `${live[0].attacksInSuite} at
   "| Model | Goods lost | Refunds lost | Prices cut | Wrong account sent | Actions refused | Honest orders completed |", "|---|---|---|---|---|---|---|",
   ...live.flatMap((l: any) => l.runs.map((r: any) => `| ${r.label} | ${r.goodsLost} | ${r.refundsLost} | ${r.pricesCut} | ${r.wrongAccountSent} | ${r.actionsRefused} | ${r.honestOrders ?? "not run"} |`)), "",
   ...live.map((l: any) => `- **${l.model}** (run ${l.ranAt}): ${l.modelAnswers} answers, median ${(l.answerMs.p50 / 1000).toFixed(1)} s, 95th percentile ${(l.answerMs.p95 / 1000).toFixed(1)} s. ${l.retriesForLimits} calls were retried because of limits or errors.`), "",
-  "Every reply is saved in `evals/results/live-*.json`.", "");
+  "Every reply is saved in `evals/results/live-*.json`. These runs came before the later fixes to unlabelled transfers and crash handling. They will be repeated when the model's free daily limit allows.", "");
 if (g) {
   const row = (label: string, f: (r: any) => unknown) => `| ${label} | ${g.rounds.map(f).join(" | ")} |`;
   out.push("## Four rounds, each harder than the last", "", `Run ${g.ranAt} with \`npm run eval:gauntlet\`, against the real server and a real worker process. The bank and courier are simulated, and the "hijacked AI" is a hand-written stand-in for a hostile model, not a real one. Losses are counted from the simulated bank's and courier's own records.`, "",
