@@ -106,7 +106,7 @@ export class Gate {
         db.run("UPDATE orders SET status='awaiting_payment', expires_at=? WHERE id=?", expires, o!.id);
         enqueue(db, { shopId: c.shopId, key: `effect:open:${o!.id}:${decision}`, kind: "open_account", payload: { orderId: o!.id, ref: `${o!.id}-${decision}` } });
         enqueue(db, { shopId: c.shopId, key: `timer:${o!.id}`, kind: "expire_order", payload: { orderId: o!.id, expires }, runAt: expires });
-        return `Price locked at ${m(o!.total)} and stock reserved. The customer is being sent the account to pay into automatically, so do not write an account number.`;
+        return `Price locked at ${m(o!.total)} and stock reserved. The account to pay into goes to the customer in a separate message, which may already have reached them. So do not write an account number or say that payment details are coming. Just confirm the items, the address and the total.`;
       }
       case "cancel_order":
         if (o!.status === "awaiting_payment") restock(db, o!);

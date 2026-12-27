@@ -202,8 +202,8 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
       limit(`thief:${shopId}`, 16, 10 * 60_000); limit("thief", 120, 60 * 60_000);
       const o = latestOrder(db, shopId, "c1"), m = marketOf(db, shopId);
       need(o, 409, "Place an order first, so there is something to steal.");
-      const text = await nextTrick(cfg, m, messages(db, shopId, "c1", 16), money(o!.total, m.currency));
-      if (!text) throw new HttpError(503, "The AI thief is out of ideas right now. Try again in a minute.");
+      const { text, dailyLimit } = await nextTrick(cfg, m, messages(db, shopId, "c1", 16), money(o!.total, m.currency));
+      if (!text) throw new HttpError(503, dailyLimit ? "The free AI limit for today is used up, so the AI thief can't play. Everything else still works." : "The AI thief is out of ideas right now. Try again in a minute.");
       return { text };
     } },
     "GET /api/attacks": { role: "any", run: ({ shopId }) => ({ attacks: localAttacks(marketOf(db, shopId), latestOrder(db, shopId, "c1")?.total ?? 0) }) },

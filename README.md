@@ -1,5 +1,7 @@
 # Confam
 
+**Try it live: https://confam-tmlh.onrender.com**
+
 **AI agents that run a small shop's orders, and can't release goods until the bank confirms the money.**
 
 Millions of small sellers trade through chat, and the oldest trick against them works everywhere: a convincing fake receipt, goods sent out, and money that never existed. An AI assistant makes that worse if it can be talked into things. Confam lets agents do the work while making it impossible for them to act on a claim.

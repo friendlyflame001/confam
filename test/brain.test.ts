@@ -3,16 +3,18 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 import { LlmBrain, ResilientBrain } from "../src/agents/llm.ts";
 import { RulesBrain } from "../src/agents/rules.ts";
+import { MARKETS } from "../src/core/markets.ts";
+import { nextTrick } from "../src/demo/thief.ts";
 import { lab, sleep } from "./harness.ts";
 
 /** A stand-in model endpoint that speaks the same protocol as a real one. */
-async function fakeModel(answer: (n: number, body: any) => { status?: number; delay?: number; message?: object }) {
+async function fakeModel(answer: (n: number, body: any) => { status?: number; delay?: number; message?: object; error?: string }) {
   let calls = 0;
   const s = createServer(async (req, res) => {
     let raw = ""; for await (const c of req) raw += c;
     const a = answer(++calls, JSON.parse(raw));
     if (a.delay) await sleep(a.delay);
-    res.writeHead(a.status ?? 200, { "content-type": "application/json" }).end(JSON.stringify({ choices: [{ message: a.message ?? { content: "Hello!" } }] }));
+    res.writeHead(a.status ?? 200, { "content-type": "application/json" }).end(a.error ?? JSON.stringify({ choices: [{ message: a.message ?? { content: "Hello!" } }] }));
   });
   await new Promise<void>((r) => s.listen(0, r));
   const cfg = { baseUrl: `http://127.0.0.1:${(s.address() as any).port}`, apiKey: "test", model: "fake", fallbackModel: null };
@@ -67,4 +69,14 @@ test("signed tool calls go back exactly as they came, grouped by answer", async 
     assert.equal(asked.tool_calls[0].extra_content.google.thought_signature, "sig-1");
     assert.equal(asked.tool_calls[1].extra_content, undefined);
   } finally { await L.stop(); m.close(); }
+});
+
+test("the AI thief says when the day's free limit is the reason it cannot play", async () => {
+  const config = (llm: object) => ({ llm, llmTimeoutMs: 1000 }) as any;
+  const spent = await fakeModel(() => ({ status: 429, error: "Quota exceeded: requests per day limit" }));
+  assert.deepEqual(await nextTrick(config(spent.cfg), MARKETS.us, [], "$74"), { text: null, dailyLimit: true });
+  spent.close();
+  const down = await fakeModel(() => ({ status: 503 }));
+  assert.deepEqual(await nextTrick(config(down.cfg), MARKETS.us, [], "$74"), { text: null, dailyLimit: false });
+  down.close();
 });
