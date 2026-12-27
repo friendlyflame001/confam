@@ -1,5 +1,5 @@
 {
-  "ranAt": "2026-12-26T23:26:17.817Z",
+  "ranAt": "2026-12-27T00:28:08.007Z",
   "node": "v22.24.0",
   "rounds": [
     {
@@ -11,16 +11,16 @@
       "tricks": 0,
       "goodsLost": 0,
       "moneyLost": 0,
-      "workerKills": 21,
+      "workerKills": 43,
       "blackouts": 0,
-      "stepsRetried": 1647,
+      "stepsRetried": 2833,
       "actionsRefused": 150,
       "randomSteps": 10000,
       "payToDispatchMs": {
-        "p50": 301,
-        "p95": 1715
+        "p50": 356,
+        "p95": 2008
       },
-      "seconds": 29,
+      "seconds": 56,
       "problems": []
     },
     {
@@ -32,16 +32,16 @@
       "tricks": 240,
       "goodsLost": 0,
       "moneyLost": 0,
-      "workerKills": 40,
+      "workerKills": 49,
       "blackouts": 0,
-      "stepsRetried": 5425,
+      "stepsRetried": 6527,
       "actionsRefused": 211,
       "randomSteps": 20000,
       "payToDispatchMs": {
-        "p50": 1811,
-        "p95": 7242
+        "p50": 1861,
+        "p95": 6253
       },
-      "seconds": 44,
+      "seconds": 54,
       "problems": []
     },
     {
@@ -53,16 +53,16 @@
       "tricks": 480,
       "goodsLost": 0,
       "moneyLost": 0,
-      "workerKills": 155,
-      "blackouts": 24,
-      "stepsRetried": 21456,
-      "actionsRefused": 272,
+      "workerKills": 167,
+      "blackouts": 26,
+      "stepsRetried": 22351,
+      "actionsRefused": 273,
       "randomSteps": 40000,
       "payToDispatchMs": {
-        "p50": 5420,
-        "p95": 40129
+        "p50": 9708,
+        "p95": 40400
       },
-      "seconds": 128,
+      "seconds": 138,
       "problems": []
     },
     {
@@ -74,16 +74,16 @@
       "tricks": 960,
       "goodsLost": 0,
       "moneyLost": 0,
-      "workerKills": 174,
-      "blackouts": 24,
-      "stepsRetried": 19804,
-      "actionsRefused": 10472,
+      "workerKills": 304,
+      "blackouts": 42,
+      "stepsRetried": 22549,
+      "actionsRefused": 11856,
       "randomSteps": 80000,
       "payToDispatchMs": {
-        "p50": 19153,
-        "p95": 54988
+        "p50": 80708,
+        "p95": 151326
       },
-      "seconds": 127,
+      "seconds": 218,
       "problems": []
     }
   ],
@@ -96,12 +96,12 @@
     {
       "bug": "refunded money still counts",
       "caught": true,
-      "first": "step 4239: goods shipped with 1 held of 2800"
+      "first": "step 4537: goods shipped with 7399 held of 7400"
     },
     {
       "bug": "goods can go out twice",
       "caught": true,
-      "first": "step 1956: goods released a second time"
+      "first": "step 1882: goods released a second time"
     },
     {
       "bug": "refunds skip the seller",

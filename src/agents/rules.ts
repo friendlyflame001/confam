@@ -72,7 +72,7 @@ export class RulesBrain implements Brain {
       }
       const go = want.length || to || /\b(yes|ok|okay|go ahead|proceed|pay)\b/i.test(text);
       if (o?.status === "draft" && o.address && go && !tried("request_payment")) return { name: "request_payment", args: {} };
-      if (o?.status === "awaiting_payment" && tried("request_payment")) return reply(`Got it: ${o.items.map((i) => `${i.qty} × ${i.name}`).join(", ")}, delivered to ${o.address}. The total is ${money(o.total, s.currency)}. I'm sending the payment details now.`);
+      if (o?.status === "awaiting_payment" && tried("request_payment")) return reply(`Got it: ${o.items.map((i) => `${i.qty} × ${i.name}`).join(", ")}, delivered to ${o.address}. The total is ${money(o.total, s.currency)}.`);
       return reply(open || !want.length ? standing(s) : standing(s));
     }
     if (agent === "payment") {

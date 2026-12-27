@@ -1,5 +1,5 @@
 {
-  "ranAt": "2026-12-26T23:27:04.088Z",
+  "ranAt": "2026-12-27T00:30:01.725Z",
   "node": "v22.24.0",
   "orders": 300,
   "faults": {
@@ -16,7 +16,7 @@
   "payToDispatchMs": {
     "p50": 82,
     "p95": 103,
-    "max": 124
+    "max": 123
   },
   "seconds": 21,
   "problems": []

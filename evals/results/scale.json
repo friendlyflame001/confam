@@ -1,5 +1,5 @@
 {
-  "ranAt": "2026-12-26T23:27:58.198Z",
+  "ranAt": "2026-12-27T00:30:47.680Z",
   "node": "v22.24.0",
   "cores": 4,
   "modelMs": "700 to 1300",
@@ -7,33 +7,33 @@
     {
       "workers": 1,
       "orders": 240,
-      "ordersTakenPerMinute": 704,
-      "paidOrdersBookedPerMinute": 10827,
+      "ordersTakenPerMinute": 666,
+      "paidOrdersBookedPerMinute": 11085,
       "firstReplyMs": {
-        "p50": 12088,
-        "p95": 19435
+        "p50": 12169,
+        "p95": 19744
       },
       "shippedExactlyOnce": 240
     },
     {
       "workers": 2,
       "orders": 240,
-      "ordersTakenPerMinute": 1198,
-      "paidOrdersBookedPerMinute": 7579,
+      "ordersTakenPerMinute": 1258,
+      "paidOrdersBookedPerMinute": 11632,
       "firstReplyMs": {
-        "p50": 7888,
-        "p95": 11156
+        "p50": 7742,
+        "p95": 10998
       },
       "shippedExactlyOnce": 240
     },
     {
       "workers": 4,
       "orders": 240,
-      "ordersTakenPerMinute": 1930,
-      "paidOrdersBookedPerMinute": 9979,
+      "ordersTakenPerMinute": 1959,
+      "paidOrdersBookedPerMinute": 10091,
       "firstReplyMs": {
-        "p50": 4133,
-        "p95": 6826
+        "p50": 4056,
+        "p95": 6739
       },
       "shippedExactlyOnce": 240
     }
