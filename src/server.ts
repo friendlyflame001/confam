@@ -7,7 +7,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { loadConfig, type Config } from "./core/config.ts";
 import { openDb, type Db } from "./core/db.ts";
 import { appendEvent, verifyChain, type EventRow } from "./core/events.ts";
-import { approvals, createShop, evidenceFor, latestOrder, marketIdOf, marketOf, listOrders, messages, products, refundsTotal, shopOfAccount } from "./core/repo.ts";
+import { sellerFacts } from "./gate/questions.ts";
+import { approvals, createShop, evidenceFor, getOrder, latestOrder, marketIdOf, marketOf, listOrders, messages, products, refundsTotal, shopOfAccount } from "./core/repo.ts";
 import { provider } from "./engine/boot.ts";
 import { nextTrick } from "./demo/thief.ts";
 import { enqueue } from "./engine/queue.ts";
@@ -121,7 +122,7 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
       const since = Number(url.searchParams.get("after") ?? NaN);
       const after = db.all<EventRow>("SELECT * FROM events WHERE shop_id=? AND id>? ORDER BY id DESC LIMIT ?", shopId, Number.isSafeInteger(since) ? since : 0, Number.isSafeInteger(since) ? 3000 : 150);
       return {
-        ...shared, orders: listOrders(db, shopId), products: products(db, shopId), approvals: approvals(db, shopId),
+        ...shared, orders: listOrders(db, shopId), products: products(db, shopId), approvals: approvals(db, shopId).map((a) => (a.status === "pending" ? { ...a, facts: sellerFacts(db, a) } : a)),
         evidence: o ? evidenceFor(db, o.id) : [], refunded: o ? refundsTotal(db, o.id) : 0,
         claims: db.all("SELECT id,kind,data,ts FROM claims WHERE shop_id=? ORDER BY id DESC LIMIT 10", shopId).map((c: any) => ({ ...c, data: JSON.parse(c.data) })),
         events: after.reverse().map(({ id, order_id, job_id, type, actor, data, ts, hash }) => ({ id, order_id, job_id, type, actor, data: JSON.parse(data), ts, hash: hash.slice(0, 10) })),
@@ -155,6 +156,14 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
       appendEvent(db, { shopId, orderId: a.order_id, type: `approval.${status}`, actor: "seller", data: { approval: a.id, action: a.action } });
       enqueue(db, { shopId, key: `chat:${shopId}:c1`, kind: "approval_decided", payload: { approvalId: a.id }, dedupe: `approval:${a.id}` });
       return { status };
+    }) },
+    "POST /api/disputes/:id": { role: "seller", run: ({ shopId, param }) => db.tx(() => {
+      const o = getOrder(db, param ?? "");
+      if (!o || o.shop_id !== shopId || !o.dispute) throw new HttpError(409, "There is no open problem on that order.");
+      db.run("UPDATE orders SET dispute=NULL WHERE id=?", o.id);
+      appendEvent(db, { shopId, orderId: o.id, type: "dispute.closed", actor: "seller", data: {} });
+      enqueue(db, { shopId, key: `chat:${shopId}:${o.customer_id}`, kind: "dispute_closed", payload: { orderId: o.id } });
+      return { closed: true };
     }) },
     // Everything needed to check the record without trusting this server: the sealed rows, the signed permits and the gate's public key.
     "GET /api/ledger": { role: "seller", run: ({ shopId }) => ({
@@ -285,7 +294,7 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
       streams.add(s); res.on("close", () => streams.delete(s));
       return;
     }
-    const m = path.match(/^(\/api\/approvals)\/(\d+)$/);
+    const m = path.match(/^(\/api\/approvals)\/(\d+)$/) ?? path.match(/^(\/api\/disputes)\/(\w+)$/);
     const route = routes[`${req.method} ${m ? `${m[1]}/:id` : path}`];
     if (!route) return send(404, { error: "Not found." });
     const who = auth(req);

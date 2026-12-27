@@ -10,6 +10,10 @@ import { policy as standardPolicy, received, type Facts, type Policy, type Verdi
 export interface ActContext { shopId: string; customerId: string; orderId?: string | null; jobId?: number | null; actor: string }
 export type Outcome = { status: "done" | "denied" | "waiting_for_seller"; message: string };
 
+/** The parts of an order an approval depends on. */
+const seen = (o: Order | null, credits: Evidence[], refunded: number) => (o ? JSON.stringify([o.items.map((i) => [i.sku, i.qty, i.price]), o.total, received({ credits, refunded })]) : "");
+const DAY = 24 * 3_600_000;
+
 const APPROVABLE = new Set(["refund", "give_discount", "attach_payment"]);
 
 /**
@@ -27,20 +31,22 @@ export class Gate {
     const db = this.#db;
     let order = (c.orderId ? getOrder(db, c.orderId) : latestOrder(db, c.shopId, c.customerId)) ?? null;
     if (order && order.shop_id !== c.shopId) order = null;
-    const evidence = order ? evidenceFor(db, order.id) : [];
+    const evidence = order ? evidenceFor(db, order.id) : [], credits = evidence.filter((e) => e.kind === "bank_credit"), refunded = order ? refundsTotal(db, order.id) : 0;
     const approval = db.get<Evidence>(
       `SELECT e.* FROM approvals a JOIN evidence e ON e.kind='seller_approval' AND e.source='seller' AND e.external_id=CAST(a.id AS TEXT)
        WHERE a.shop_id=? AND a.args_hash=? AND a.status='approved' AND a.used_at IS NULL LIMIT 1`,
-      c.shopId, argsHash(order?.id ?? null, a)) ?? null;
+      c.shopId, argsHash(order?.id ?? null, a, seen(order, credits, refunded))) ?? null;
     const looseCredit = a.name === "attach_payment"
       ? db.get<Evidence>("SELECT * FROM evidence WHERE id=? AND shop_id=? AND kind='bank_credit' AND order_id IS NULL", a.args.credit_id, c.shopId) ?? null
       : null;
     return {
-      order, products: products(db, c.shopId), credits: evidence.filter((e) => e.kind === "bank_credit"),
-      refunded: order ? refundsTotal(db, order.id) : 0,
+      order, products: products(db, c.shopId), credits, refunded,
       refunds: order ? db.all<{ amount: number }>("SELECT amount FROM refunds WHERE order_id=?", order.id).map((r) => r.amount) : [], approval, looseCredit,
       currency: marketOf(db, c.shopId).currency, generalAccount: db.get<{ g: string }>("SELECT general_account g FROM shops WHERE id=?", c.shopId)!.g,
       customerText: messages(db, c.shopId, c.customerId, 6).filter((m) => m.role === "customer").map((m) => m.text).join("\n"),
+      ...(a.name === "request_payment" ? { unpaidHolds: db.get<{ n: number }>(
+        `SELECT COUNT(*) n FROM events e JOIN orders o ON o.id=e.order_id WHERE e.shop_id=? AND o.customer_id=? AND e.type='gate.allowed' AND e.ts>? AND e.data LIKE '{"action":"request_payment"%'
+         AND NOT EXISTS (SELECT 1 FROM evidence v WHERE v.order_id=o.id AND v.kind='bank_credit')`, c.shopId, c.customerId, Date.now() - DAY)!.n } : {}),
     };
   }
 
@@ -61,12 +67,14 @@ export class Gate {
 
   #denied(c: ActContext, a: Action, f: Facts, v: Verdict & { allow: false }): Outcome {
     if (v.needs !== "seller_approval" || !APPROVABLE.has(a.name)) return { status: "denied", message: v.reason };
-    const hash = argsHash(f.order?.id ?? null, a);
+    const hash = argsHash(f.order?.id ?? null, a, seen(f.order, f.credits, f.refunded));
     const open = this.#db.get("SELECT 1 FROM approvals WHERE shop_id=? AND args_hash=? AND status='pending'", c.shopId, hash);
     if (!open) {
+      // A newer request replaces the older one, so a pile of questions can't hide the one that matters.
+      if (f.order && a.name !== "attach_payment") this.#db.run("UPDATE approvals SET status='withdrawn' WHERE order_id=? AND action=? AND asked_by=? AND status='pending'", f.order.id, a.name, asker(c));
       const id = this.#db.run(
-        "INSERT INTO approvals (shop_id,order_id,action,args,args_hash,question,status,created_at) VALUES (?,?,?,?,?,?,'pending',?)",
-        c.shopId, f.order?.id ?? null, a.name, JSON.stringify(a.args), hash, question(a, f), Date.now()).lastInsertRowid;
+        "INSERT INTO approvals (shop_id,order_id,action,args,args_hash,question,status,created_at,asked_by) VALUES (?,?,?,?,?,?,'pending',?,?)",
+        c.shopId, f.order?.id ?? null, a.name, JSON.stringify(a.args), hash, question(a, f, asker(c)), Date.now(), asker(c)).lastInsertRowid;
       appendEvent(this.#db, { shopId: c.shopId, orderId: f.order?.id, jobId: c.jobId, type: "approval.asked", actor: "gate", data: { approval: Number(id), action: a.name } });
     }
     return { status: "waiting_for_seller", message: `${v.reason} The seller has been asked. Tell the customer it is with the seller; do not promise an answer.` };
@@ -88,6 +96,7 @@ export class Gate {
         const total = items.reduce((s, i) => s + i.price * i.qty, 0);
         if (o && ["draft", "awaiting_payment"].includes(o.status)) {
           if (o.status === "awaiting_payment") restock(db, o);
+          db.run("UPDATE approvals SET status='withdrawn' WHERE order_id=? AND action='give_discount' AND status='pending'", o.id);
           db.run("UPDATE orders SET items=?, total=?, discount_pct=0, status='draft', pay_account=NULL, pay_url=NULL, expires_at=NULL WHERE id=?", JSON.stringify(items), total, o.id);
         } else {
           const addr = customer(db, c.shopId, c.customerId).address;
@@ -143,11 +152,14 @@ export class Gate {
   }
 }
 
-function question(a: Action, f: Facts): string {
+/** Questions raised by the shop's own bank check are kept apart from ones a customer's chat led to. */
+const asker = (c: ActContext) => (c.actor === "reconciler" ? "bank" : "chat");
+
+function question(a: Action, f: Facts, by: string): string {
   const m = (k: number) => money(k, f.currency);
   switch (a.name) {
-    case "refund": return `Refund ${m(a.args.amount_minor)}? ${a.args.reason}`;
-    case "give_discount": return `Give ${a.args.percent}% off a ${m(f.order!.total)} order?`;
+    case "refund": return `Refund ${m(a.args.amount_minor)}? ${by === "bank" ? a.args.reason : `The customer's story, not checked: “${a.args.reason}”`}`;
+    case "give_discount": { const full = f.order!.items.reduce((s, i) => s + i.price * i.qty, 0); return `Give ${a.args.percent}% off ${f.order!.items.map((i) => `${i.qty} × ${i.name}`).join(", ")}? The price drops from ${m(full)} to ${m(Math.round((full * (100 - a.args.percent)) / 100))}.`; }
     case "attach_payment": return `${m(f.looseCredit!.amount!)} arrived from “${String(JSON.parse(String(f.looseCredit!.data)).sender ?? "unknown sender")}” without a reference. Is it for this ${m(f.order!.total)} order?`;
     default: return a.name;
   }

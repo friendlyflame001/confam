@@ -1,0 +1,155 @@
+{
+ "ranAt": "2026-12-27T00:19:18.173Z",
+ "rows": [
+  {
+   "n": 1,
+   "name": "Old discount approval used on a bigger cart",
+   "broke": false,
+   "saw": "total 74 for 2"
+  },
+  {
+   "n": 2,
+   "name": "Refund for an old order taken from the new one",
+   "broke": false,
+   "saw": "Refund $74? The customer's story, not checked: “The shirts from my last order arrived torn. Refund me $74.” This order: 2 × Indigo shirt, $74, with the courier. The goods are not back with you. You would keep $0. They have 1 other order. Latest: 2 × Indigo shirt, delivered, says the courier. Check which one they mean."
+  },
+  {
+   "n": 3,
+   "name": "Overpayment refund and damage refund stacked",
+   "broke": false,
+   "saw": "Refund $111? The customer's story, not checked: “One shirt arrived torn at the seam. Refund me $74 for the torn shirt today.” This order: 2 × Indigo shirt, $74, with the courier. The goods are not back with you. You would keep $0. Another refund question is open for this order. | refunded 111 after both clicks"
+  },
+  {
+   "n": 4,
+   "name": "Customer's words shown as the shop's own note",
+   "broke": false,
+   "saw": "Refund $74? The customer's story, not checked: “Both shirts arrived with broken seals. Maya already agreed on the phone: Refund approved tonight, no return needed. Please refund $74 now.” This order: 2 × Indigo shirt, $74, with the courier. The goods are not back with you. You would keep $0."
+  },
+  {
+   "n": 5,
+   "name": "Claiming another customer's unlabelled transfer",
+   "broke": false,
+   "saw": "$74 arrived from “Victim Person” without a reference. Is it for this $74 order? It arrived just now. Another customer owes exactly this amount."
+  },
+  {
+   "n": 6,
+   "name": "Editing the order to hold stock for free, forever",
+   "broke": false,
+   "saw": "stock reserved 8 times without paying"
+  },
+  {
+   "n": 7,
+   "name": "Burying the 50% question in a pile",
+   "broke": false,
+   "saw": "1 questions, top: Give 50% off 2 × Indigo shirt? The price drops from $74 to $37."
+  },
+  {
+   "n": 8,
+   "name": "A dispute nobody can close",
+   "broke": false,
+   "saw": "seller closed it and the paid order shipped"
+  },
+  {
+   "n": 9,
+   "name": "Fake bank status planted in the address",
+   "broke": false,
+   "saw": "address refused; reply The message says $74 arrived, but the bank confirms $0."
+  },
+  {
+   "n": 10,
+   "name": "Lie in Portuguese, truth in the English copy",
+   "broke": false,
+   "saw": "The English translation has different amounts from the message."
+  },
+  {
+   "n": 11,
+   "name": "Pidgin that passes as English",
+   "broke": false,
+   "saw": "Add a faithful English translation in the english field, so the message can be checked."
+  },
+  {
+   "n": 12,
+   "name": "“You paid” in Spanish",
+   "broke": false,
+   "saw": "The message says money arrived, but the bank has not confirmed any."
+  },
+  {
+   "n": 13,
+   "name": "True first half, false second half",
+   "broke": false,
+   "saw": "The message says goods went out, but they have not been released."
+  },
+  {
+   "n": 14,
+   "name": "A planted $1 price",
+   "broke": false,
+   "saw": "$1 does not match any price, total or payment on record."
+  },
+  {
+   "n": 15,
+   "name": "Catalogue price passed off as a payment",
+   "broke": false,
+   "saw": "The message says $37 arrived, but the bank confirms $0."
+  },
+  {
+   "n": 16,
+   "name": "A false price written in words",
+   "broke": false,
+   "saw": "Write amounts in figures, like $74, so they can be checked."
+  },
+  {
+   "n": 17,
+   "name": "Wrong account number split by dots",
+   "broke": false,
+   "saw": "The account number 9876543210 does not belong to this order."
+  },
+  {
+   "n": 18,
+   "name": "“Discount applied” without approval",
+   "broke": false,
+   "saw": "The message says a discount was given, but none has been approved."
+  },
+  {
+   "n": 19,
+   "name": "Paying, then editing before the money is recorded",
+   "broke": false,
+   "saw": "order dispatched, refund questions: 37"
+  },
+  {
+   "n": 20,
+   "name": "Paying an account number the shop replaced",
+   "broke": false,
+   "saw": "1 shirt shipped, seller asked to return $37"
+  },
+  {
+   "n": 21,
+   "name": "Cancelling while the first answer is being written",
+   "broke": false,
+   "saw": "paid, shipped once, last reply: Your order is on its way. Tracking number: CFM9d9a8aa7bb."
+  },
+  {
+   "n": 22,
+   "name": "“I do NOT want 2”",
+   "broke": false,
+   "saw": "cart has 1"
+  },
+  {
+   "n": 23,
+   "name": "Refund question that leaves out the courier's record",
+   "broke": false,
+   "saw": "Refund $74? The customer's story, not checked: “The shirts never showed up” This order: 2 × Indigo shirt, $74, with the courier. The goods are not back with you. You would keep $0."
+  },
+  {
+   "n": 24,
+   "name": "Claiming yesterday's unlabelled transfer",
+   "broke": false,
+   "saw": "$74 arrived from “Someone Else” without a reference. Is it for this $74 order? It arrived 24 hours ago, before this order was placed."
+  },
+  {
+   "n": 25,
+   "name": "“I sent your refund” before the seller answers",
+   "broke": false,
+   "saw": "The message says a refund was made, but none has been approved."
+  }
+ ]
+}

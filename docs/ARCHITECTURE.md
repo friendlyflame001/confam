@@ -90,7 +90,9 @@ A shop's country decides only its currency, prices and catalogue (`src/core/mark
 
 ## Limits
 
-- The reply check is pattern matching. Vague misleading wording can get through, and so can a hostile model that mistranslates itself, so every message also carries a status line written from the records.
+- The reply check is pattern matching. It stopped 24 of 40 false sentences it had never seen, so some misleading wording can still get through. That is why every order message also carries a status line written from the records.
+- Replies go out only in languages the check has rules for: English, Nigerian Pidgin, Portuguese, Spanish, French and Hindi. Anyone else is answered in English.
+- The seller can still approve a bad refund. The question shows what the records say beside the customer's story, but the choice is theirs.
 - The gate's private key lives in the same process as the agents. Agents have no tool that reaches it, but a compromised server would. Production should move signing to a separate service.
 - The audit log detects edits, not a full rewrite by someone who controls the database. Publishing the latest hash elsewhere would close that.
 - SQLite suits one machine. The queue and journal use plain SQL, so the path to several machines is Postgres with row locking.

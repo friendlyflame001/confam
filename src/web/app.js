@@ -93,6 +93,7 @@ function line(e) {
     case "evidence.delivery": return [b("ok", "Confirmed the delivery.")];
     case "approval.asked": return ["Asked the seller to decide."];
     case "approval.approved": return [b("ok", "Approved it.")];
+    case "dispute.closed": return [b("ok", "Closed the problem.")];
     case "approval.denied": return [b("no", "Said no.")];
     case "worker.crashed": return [b("no", "The worker process was killed. "), "Its unfinished jobs are back in the queue."];
     case "job.resumed": return ["Picked the unfinished job back up. Steps already done were not repeated."];
@@ -161,15 +162,20 @@ function renderChat(s) {
 function renderOwner(s) {
   const open = s.approvals.filter((a) => a.status === "pending");
   $("badge").hidden = !open.length; $("badge").textContent = open.length;
-  const key = open.map((a) => a.id).join() || "none";
+  // A problem stays on the seller's phone until they close it. A refund question about it comes first.
+  const problem = s.order?.dispute && !["refunded", "cancelled"].includes(s.order.status) && !open.some((a) => a.action === "refund") ? s.order : null;
+  const key = [...open.map((a) => a.id + a.facts.join()), problem?.id].filter(Boolean).join() || "none";
   if ($("approvals").dataset.key !== key) {
     $("approvals").dataset.key = key;
-    $("approvals").replaceChildren(...(open.length ? open.map((a) => {
+    $("approvals").replaceChildren(...open.map((a) => {
       const yes = el("button", "", "Approve"), no = el("button", "deny", "Say no");
       const send = (decision) => doing(() => api(`/api/approvals/${a.id}`, { role: "seller", body: { decision } }));
       yes.onclick = send("approve"); no.onclick = send("deny");
-      return el("div", "ask", el("p", "", a.question), el("div", "", yes, no));
-    }) : []));
+      return el("div", "ask", el("p", "", a.question), a.facts.length ? el("ul", "", ...a.facts.map((f) => el("li", "", f))) : "", el("div", "", yes, no));
+    }), ...(problem ? [(() => {
+      const done = el("button", "", "Problem solved"); done.onclick = doing(() => api(`/api/disputes/${problem.id}`, { role: "seller", body: {} }));
+      return el("div", "ask", el("p", "", `On hold: “${problem.dispute}”`), el("div", "", done));
+    })()] : []));
   }
   const alerts = s.events.filter((e) => ["evidence.bank_credit", "refund.sent", "webhook.rejected"].includes(e.type)).slice(-6).reverse().map((e) =>
     e.type === "webhook.rejected" ? el("li", "fake", "Fake alert blocked") : e.type === "refund.sent" ? el("li", "", `${money(e.data.amount)} refunded`) : el("li", "real", el("b", "", money(e.data.amount)), ` from ${e.data.sender}`));

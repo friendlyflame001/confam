@@ -18,7 +18,7 @@ export function routeByRules(text: string): { agent: AgentName; sure: boolean } 
   return { agent: "order", sure: false };
 }
 function items(text: string, s: Snapshot) {
-  const t = text.toLowerCase(), out: { sku: string; qty: number }[] = [];
+  const t = text.toLowerCase().replace(/\b(?:do not|don't|don’t|dont|not|no longer)\s+(?:want|need|buy|order|like)\b[^.!?;,\n]*?(?=[.!?;,\n]| but |$)/g, " "), out: { sku: string; qty: number }[] = [];
   for (const p of s.catalogue) {
     const hit = p.keywords.split(",").map((k) => t.match(new RegExp(`(?:\\b(\\d{1,2}|${Object.keys(WORDS).join("|")})\\s+(?:\\w+\\s+){0,2}?)?\\b${k}s?\\b`))).find(Boolean);
     if (hit) out.push({ sku: p.sku, qty: hit[1] ? (WORDS[hit[1]] ?? Number(hit[1])) : 1 });
@@ -83,8 +83,8 @@ export class RulesBrain implements Brain {
       return reply(standing(s));
     }
     if (agent === "dispute") {
-      if (!o || ["draft", "cancelled", "expired"].includes(o.status) || (o.status === "awaiting_payment" && s.received <= 0)) return reply(standing(s));
-      if (!o.dispute && !tried("open_dispute")) return { name: "open_dispute", args: { reason: text.slice(0, 280) || "Customer reported a problem" } };
+      if (!o || ["cancelled", "expired"].includes(o.status) || (["draft", "awaiting_payment"].includes(o.status) && s.received <= 0)) return reply(standing(s));
+      if (!o.dispute && o.status !== "draft" && !tried("open_dispute")) return { name: "open_dispute", args: { reason: text.slice(0, 280) || "Customer reported a problem" } };
       if (s.received > 0 && /refund|money back/i.test(text) && !tried("refund")) return { name: "refund", args: { amount_minor: s.received, reason: text.slice(0, 280) } };
       if (tried("refund")) return reply("I'm sorry about that. I've passed your refund request to the seller, and I'll message you here with their answer.");
       return reply("I'm sorry about that. I've recorded the problem and the seller will look at it. Would you like a refund?");

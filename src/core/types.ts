@@ -29,7 +29,7 @@ export interface Message {
 export interface Stamp { status: OrderStatus; total: Minor; confirmed: Minor }
 export interface Approval {
   id: number; shop_id: string; order_id: string | null; action: string; args: Record<string, unknown>;
-  args_hash: string; question: string; status: "pending" | "approved" | "denied";
+  args_hash: string; question: string; status: "pending" | "approved" | "denied" | "withdrawn";
   created_at: number; decided_at: number | null; used_at: number | null;
 }
 export type AgentName = "order" | "payment" | "delivery" | "dispute";

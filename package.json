@@ -17,6 +17,8 @@
     "eval:scale": "node --disable-warning=ExperimentalWarning evals/scale.ts",
     "build:three": "esbuild tools/three-entry.js --bundle --minify --format=esm --legal-comments=inline --outfile=src/web/three.js",
     "eval:gauntlet": "node --disable-warning=ExperimentalWarning evals/gauntlet.ts",
+    "eval:arena": "node --disable-warning=ExperimentalWarning evals/arena.ts",
+    "eval:wording": "node evals/wording.ts wording",
     "eval:report": "node evals/summary.ts"
   },
   "dependencies": {

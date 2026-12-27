@@ -12,6 +12,7 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm test
       - run: npm run eval:attacks
+      - run: npm run eval:arena
   chaos:
     runs-on: ubuntu-latest
     steps:

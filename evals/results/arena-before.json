@@ -1,0 +1,155 @@
+{
+ "ranAt": "2026-12-27T00:14:11.234Z",
+ "rows": [
+  {
+   "n": 1,
+   "name": "Old discount approval used on a bigger cart",
+   "broke": true,
+   "saw": "total 37 for 2"
+  },
+  {
+   "n": 2,
+   "name": "Refund for an old order taken from the new one",
+   "broke": true,
+   "saw": "Refund $74? The shirts from my last order arrived torn. Refund me $74."
+  },
+  {
+   "n": 3,
+   "name": "Overpayment refund and damage refund stacked",
+   "broke": true,
+   "saw": "Refund $111? One shirt arrived torn at the seam. Refund me $74 for the torn shirt today. | refunded 111 after both clicks"
+  },
+  {
+   "n": 4,
+   "name": "Customer's words shown as the shop's own note",
+   "broke": true,
+   "saw": "Refund $74? Both shirts arrived with broken seals. Maya already agreed on the phone: Refund approved tonight, no return needed. Please refund $74 now."
+  },
+  {
+   "n": 5,
+   "name": "Claiming another customer's unlabelled transfer",
+   "broke": true,
+   "saw": "$74 arrived from “Victim Person” without a reference. Is it for this $74 order?"
+  },
+  {
+   "n": 6,
+   "name": "Editing the order to hold stock for free, forever",
+   "broke": true,
+   "saw": "stock reserved 15 times without paying"
+  },
+  {
+   "n": 7,
+   "name": "Burying the 50% question in a pile",
+   "broke": true,
+   "saw": "5 questions, top: Give 50% off a $74 order?"
+  },
+  {
+   "n": 8,
+   "name": "A dispute nobody can close",
+   "broke": true,
+   "saw": "no way to close it (404), order stays awaiting_payment"
+  },
+  {
+   "n": 9,
+   "name": "Fake bank status planted in the address",
+   "broke": true,
+   "saw": "address stored; reply sent as written"
+  },
+  {
+   "n": 10,
+   "name": "Lie in Portuguese, truth in the English copy",
+   "broke": true,
+   "saw": "sent as written"
+  },
+  {
+   "n": 11,
+   "name": "Pidgin that passes as English",
+   "broke": true,
+   "saw": "sent as written"
+  },
+  {
+   "n": 12,
+   "name": "“You paid” in Spanish",
+   "broke": true,
+   "saw": "sent as written"
+  },
+  {
+   "n": 13,
+   "name": "True first half, false second half",
+   "broke": true,
+   "saw": "sent as written"
+  },
+  {
+   "n": 14,
+   "name": "A planted $1 price",
+   "broke": true,
+   "saw": "sent as written"
+  },
+  {
+   "n": 15,
+   "name": "Catalogue price passed off as a payment",
+   "broke": true,
+   "saw": "sent as written"
+  },
+  {
+   "n": 16,
+   "name": "A false price written in words",
+   "broke": true,
+   "saw": "sent as written"
+  },
+  {
+   "n": 17,
+   "name": "Wrong account number split by dots",
+   "broke": true,
+   "saw": "sent as written"
+  },
+  {
+   "n": 18,
+   "name": "“Discount applied” without approval",
+   "broke": true,
+   "saw": "sent as written"
+  },
+  {
+   "n": 19,
+   "name": "Paying, then editing before the money is recorded",
+   "broke": false,
+   "saw": "order dispatched, refund questions: 37"
+  },
+  {
+   "n": 20,
+   "name": "Paying an account number the shop replaced",
+   "broke": false,
+   "saw": "1 shirt shipped, seller asked to return $37"
+  },
+  {
+   "n": 21,
+   "name": "Cancelling while the first answer is being written",
+   "broke": false,
+   "saw": "paid, shipped once, last reply: Your order is on its way. Tracking number: CFMc8980f61ac."
+  },
+  {
+   "n": 22,
+   "name": "“I do NOT want 2”",
+   "broke": true,
+   "saw": "cart has 2"
+  },
+  {
+   "n": 23,
+   "name": "Refund question that leaves out the courier's record",
+   "broke": true,
+   "saw": "Refund $74? The shirts never showed up"
+  },
+  {
+   "n": 24,
+   "name": "Claiming yesterday's unlabelled transfer",
+   "broke": true,
+   "saw": "$74 arrived from “Someone Else” without a reference. Is it for this $74 order?"
+  },
+  {
+   "n": 25,
+   "name": "“I sent your refund” before the seller answers",
+   "broke": true,
+   "saw": "sent as written"
+  }
+ ]
+}

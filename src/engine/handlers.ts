@@ -1,4 +1,5 @@
-import { getOrder, moneyIn, restock, say, shopOfAccount } from "../core/repo.ts";
+import { evidenceFor, getOrder, moneyIn, refundsTotal, restock, say, shopOfAccount } from "../core/repo.ts";
+import { received } from "../gate/policy.ts";
 import { parseAction } from "../gate/actions.ts";
 import { http } from "../payments/provider.ts";
 import { handleChat } from "./chat.ts";
@@ -34,9 +35,12 @@ export const HANDLERS: Record<string, Handler> = {
       db.run("INSERT INTO pay_accounts VALUES (?,?) ON CONFLICT DO NOTHING", acc.account, orderId);
       if (o.status !== "awaiting_payment" || o.pay_account) return;
       db.run("UPDATE orders SET pay_account=?, pay_url=? WHERE id=?", acc.account, acc.url, orderId);
-      tell(ctx, orderId, acc.url
-        ? `Please pay ${moneyIn(db, ctx.job.shop_id)(o.total)} here: ${acc.url}`
-        : `Please transfer ${moneyIn(db, ctx.job.shop_id)(o.total)} to account ${acc.account}. It belongs to this order only.`);
+      // Money can already be here: it was sent for this order just before the customer changed it.
+      const got = received({ credits: evidenceFor(db, orderId).filter((e) => e.kind === "bank_credit"), refunded: refundsTotal(db, orderId) });
+      if (got >= o.total) settle(db, ctx.deps.gate, { shopId: o.shop_id, jobId: ctx.job.id }, orderId, got, true);
+      else tell(ctx, orderId, acc.url
+        ? `Please pay ${moneyIn(db, ctx.job.shop_id)(o.total - got)} here: ${acc.url}`
+        : `Please transfer ${moneyIn(db, ctx.job.shop_id)(o.total - got)} to account ${acc.account}. It belongs to this order only.`);
       enqueue(db, { shopId: o.shop_id, key: `reconcile:${orderId}`, kind: "reconcile", payload: { orderId }, runAt: Date.now() + cfg.reconcileEveryMs });
     });
   },
@@ -123,12 +127,24 @@ export const HANDLERS: Record<string, Handler> = {
       const p = parseAction(a.action, JSON.parse(a.args));
       if (!p.ok) throw new Error(p.error);
       const r = gate.act({ shopId: o.shop_id, customerId: o.customer_id, orderId: o.id, jobId: ctx.job.id, actor: "seller" }, p.action);
+      if (r.status !== "done") db.run("UPDATE approvals SET used_at=? WHERE id=?", Date.now(), a.id); // It answered a question about an order that has since changed.
+      if (r.status === "waiting_for_seller") return tell(ctx, o.id, "Your order changed before the seller answered, so I've asked them again with the new details.");
       if (r.status !== "done") return say(db, o.shop_id, o.customer_id, "Something changed on this order before the seller answered, so nothing was done. Please ask again.", "system");
       if (a.action === "give_discount") tell(ctx, o.id, `Good news: the seller agreed. Your new total is ${moneyIn(db, ctx.job.shop_id)(getOrder(db, o.id)!.total)}. Shall I open payment for it?`);
       if (a.action === "attach_payment") {
         const c = db.get<{ amount: number }>("SELECT amount FROM evidence WHERE id=?", JSON.parse(a.args).credit_id)!;
         settle(db, gate, { shopId: o.shop_id, jobId: ctx.job.id }, o.id, c.amount, true);
       }
+    });
+  },
+
+  /** The seller sorted out a dispute. If the order was already paid for, it can go now. */
+  async dispute_closed(ctx) {
+    const { db, gate } = ctx.deps, { orderId } = ctx.job.payload;
+    ctx.tx("apply", () => {
+      tell(ctx, orderId, "The seller has looked at the problem you raised and closed it.");
+      const o = getOrder(db, orderId)!, got = received({ credits: evidenceFor(db, orderId).filter((e) => e.kind === "bank_credit"), refunded: refundsTotal(db, orderId) });
+      if (o.status === "awaiting_payment" && !o.dispute && got > 0) settle(db, gate, { shopId: o.shop_id, jobId: ctx.job.id }, orderId, got, true);
     });
   },
 

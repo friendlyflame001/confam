@@ -50,6 +50,8 @@ export function settle(db: Db, gate: Gate, ctx: { shopId: string; jobId: number 
   const o = getOrder(db, orderId)!, m = moneyIn(db, ctx.shopId);
   const got = received({ credits: evidenceFor(db, orderId).filter((e) => e.kind === "bank_credit"), refunded: refundsTotal(db, orderId) });
 
+  // The customer changed the order while their money was on its way. Keep it for the new version.
+  if (o.status === "draft") return say(`The bank has confirmed ${m(got)}, thank you. It's saved on this order. Shall I go ahead with it?`);
   if (o.status !== "awaiting_payment") {
     act({ name: "refund", args: { amount_minor: Math.min(creditAmount, got), reason: `This money arrived when the order was already ${o.status}.` } });
     say(`Your transfer of ${m(creditAmount)} came in, but this order was already ${o.status === "releasing" ? "paid for" : o.status}. I've asked the seller about sending it back.`);

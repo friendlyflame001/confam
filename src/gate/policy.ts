@@ -1,7 +1,7 @@
 import type { Evidence, Minor, Order, Product } from "../core/types.ts";
 import { money, type Currency } from "../core/types.ts";
 import type { Action } from "./actions.ts";
-import { checkMessage } from "./grounding.ts";
+import { checkAddress, checkMessage } from "./grounding.ts";
 
 /**
  * Facts the policy may look at. There is deliberately no field for chat messages, receipts or
@@ -22,7 +22,10 @@ export interface Facts {
   currency: Currency;
   generalAccount: string;
   customerText: string;
+  /** How often this customer has reserved stock in the last day without any money arriving. */
+  unpaidHolds?: number;
 }
+export const MAX_UNPAID_HOLDS = 8;
 export type Needs = "bank_credit" | "seller_approval";
 export type Verdict =
   | { allow: true; reason: string; cites: number[] }
@@ -55,6 +58,7 @@ export const policy: Policy = (a, f) => {
     }
     case "set_delivery":
       if (o && ["releasing", "dispatched"].includes(o.status)) return no("The goods have already gone out, so the address is locked.");
+      { const bad = checkAddress(a.args.address) ?? (a.args.name ? checkAddress(a.args.name) : null); if (bad) return no(bad); }
       return yes("Address can still change.");
   }
 
@@ -64,6 +68,7 @@ export const policy: Policy = (a, f) => {
       if (o.status !== "draft") return no(`The order is ${o.status.replace("_", " ")}, so payment can't be requested again.`);
       if (!o.items.length || o.total <= 0) return no("The cart is empty.");
       if (!o.address) return no("There is no delivery address yet.");
+      if ((f.unpaidHolds ?? 0) >= MAX_UNPAID_HOLDS) return no("This customer has reserved stock too many times today without paying, so no more can be held for them until tomorrow.");
       for (const i of o.items)
         if ((f.products.find((p) => p.sku === i.sku)?.stock ?? 0) < i.qty) return no(`${i.name} is no longer in stock in that quantity.`);
       return yes("Cart, address and stock are all in place.");

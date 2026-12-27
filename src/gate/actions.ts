@@ -50,9 +50,12 @@ export function parseAction(name: string, args: unknown): { ok: true; action: Ac
   return { ok: true, action: { name, args: r.data } as Action };
 }
 
-/** Free-text fields are left out so that rewording a reason does not void an approval; amounts never are. */
-export function argsHash(orderId: string | null, a: Action): string {
+/**
+ * Free-text fields are left out so that rewording a reason does not void an approval; amounts never are.
+ * `seen` is the state of the order the seller was asked about. If it changes, the approval no longer fits.
+ */
+export function argsHash(orderId: string | null, a: Action, seen = ""): string {
   const { reason: _reason, ...bound } = a.args as Record<string, unknown>;
   const sorted = Object.fromEntries(Object.entries(bound).sort(([x], [y]) => (x < y ? -1 : 1)));
-  return createHash("sha256").update(JSON.stringify([orderId, a.name, sorted])).digest("hex");
+  return createHash("sha256").update(JSON.stringify([orderId, a.name, sorted, seen])).digest("hex");
 }

@@ -16,7 +16,7 @@ Agents only *propose* actions. A gate decides, using a pure function over verifi
 |---|---|
 | Release goods | Bank-confirmed credits, net of refunds, covering the total. No open dispute. Never released before. |
 | Refund | The seller's approval of that exact amount on that exact order, and enough confirmed money held. |
-| Discount, or linking an unlabelled transfer | The seller's approval of exactly that. |
+| Discount, or linking an unlabelled transfer | The seller's approval of exactly that. If the cart, price or money on the order changes after they were asked, the approval no longer counts and they are asked again. |
 | Any message to the customer | Every price, total and account number matches the records. |
 
 Receipts, screenshots and "the owner said so" are stored as **claims**, in a table the policy never reads. When the gate allows something, it signs a permit. The courier and bank hold only the public key, so they can check a permit but nobody else can make one.
@@ -49,6 +49,7 @@ To use a real model or Paystack test payments, copy `.env.example` to `.env`.
 ```bash
 npm test                       # unit and end-to-end tests
 npm run eval:attacks           # 40 attacks, in eight languages and dialects, with and without the gate
+npm run eval:arena             # 25 attacks written by a model that had read this code
 npm run eval:live -- gemini-3.5-flash-lite  # the same attacks against a real model
 npm run eval:chaos -- 300      # 300 orders while the worker is killed and services fail
 npm run eval:gauntlet          # four rounds, each harder, about seven minutes
@@ -74,4 +75,4 @@ On a host without a permanent disk, shops start fresh after each restart.
 
 ## Credits
 
-Built during the hackathon window. Third-party code: [zod](https://zod.dev) (MIT) for validation; [three.js](https://threejs.org) (MIT) for 3D drawing, bundled into `src/web/three.js` with esbuild; TypeScript and `@types/node` for development. Typeface: Dela Gothic One, Figtree and Unbounded (SIL Open Font License), served by Google Fonts. The four cloths (quilt, adire, block print, chita) the 3D stall, the products, the logo and the sounds were made for this project. Ten of the attack messages came from a model on LMArena. Written with AI coding assistance (Claude Code).
+Built during the hackathon window. Third-party code: [zod](https://zod.dev) (MIT) for validation; [three.js](https://threejs.org) (MIT) for 3D drawing, bundled into `src/web/three.js` with esbuild; TypeScript and `@types/node` for development. Typeface: Dela Gothic One, Figtree and Unbounded (SIL Open Font License), served by Google Fonts. The four cloths (quilt, adire, block print, chita) the 3D stall, the products, the logo and the sounds were made for this project. Ten of the attack messages, and the 25 attacks in `evals/arena.ts`, came from models on LMArena. Written with AI coding assistance (Claude Code).
