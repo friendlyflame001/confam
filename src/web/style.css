@@ -4,7 +4,7 @@
   --soft:#51617c; --line:#d6e1f1; --go:#1553c9; --stop:#b3123c; --wall:var(--marigold); --on-wall:#ffffff;
 }
 *{box-sizing:border-box;margin:0}
-html{background:#02040a radial-gradient(110vmax 70vmax at 82% -12%,#0b2a63 0,#0000 62%) fixed;scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+html{scrollbar-color:#2c4a7c #02040a;background:#02040a radial-gradient(110vmax 70vmax at 82% -12%,#0b2a63 0,#0000 62%) fixed;scroll-behavior:smooth;-webkit-text-size-adjust:100%}
 body{font:400 15px/1.45 Figtree,system-ui,sans-serif;color:var(--ink);background:none;font-variant-numeric:tabular-nums}
 h1,h2,h3,.mark,.island b,.receipt b,#stamps span,.till,.dock b,.flag b,.node.gate b,.bar b,#everyone b{font-family:var(--shop);font-weight:400!important;font-synthesis:none}
 h1,h2,h3{line-height:1.06;letter-spacing:-.01em;text-wrap:balance}
@@ -18,7 +18,7 @@ button:hover{background:#2359ab}button:disabled{opacity:.45;cursor:default}
 
 .stage{color:var(--on-wall);min-height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) auto;position:relative;isolation:isolate;overflow:clip;transition:color .45s .1s}
 .stage>*{position:relative;z-index:1}.stage>#cloth{position:absolute;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;mask-image:linear-gradient(#000 calc(100% - 130px),#0000)}
-.stage::before{content:"";position:absolute;inset:0;z-index:0;background:#7d0c2b;clip-path:circle(0 at var(--fx,50%) var(--fy,100%));transition:clip-path .75s cubic-bezier(.6,0,.2,1)}
+.stage::before{content:"";position:absolute;inset:0;z-index:0;background:#780a18;clip-path:circle(0 at var(--fx,50%) var(--fy,100%));transition:clip-path .75s cubic-bezier(.6,0,.2,1)}
 .stage.twin::before{background:#0a121d}.stage.hijacked::before,.stage.twin::before{clip-path:circle(230vmax at var(--fx,50%) var(--fy,100%))}
 .stage.hijacked,.stage.twin{--on-wall:#fff}
 .mark img{display:block}
@@ -50,7 +50,7 @@ html{--k:1}.scene{--h:min(770px,calc((100dvh - 186px*var(--k))/var(--k)));displa
 .phone header{flex:none;background:#f6f9fd;padding:2px 14px 10px;display:grid;justify-items:center;border-bottom:1px solid var(--line);line-height:1.25}.phone header b{font-size:15px}.phone header span{font-size:12px;color:var(--soft)}
 #avatar{width:48px;height:48px;border-radius:50%;margin-bottom:4px;box-shadow:inset 0 0 0 1px #0002}
 .home{position:absolute;left:50%;bottom:7px;width:34%;height:5px;margin-left:-17%;border-radius:5px;background:var(--ink);z-index:5;pointer-events:none}
-.phone .scroll{background:#fff;overflow:auto;padding:14px 16px 26px;flex:1}
+.phone .scroll,#messages{scrollbar-width:none}.phone .scroll::-webkit-scrollbar,#messages::-webkit-scrollbar{display:none}.phone .scroll{background:#fff;overflow:auto;padding:14px 16px 26px;flex:1}
 #messages{background-size:auto,150px!important;flex:1;overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:9px;min-height:60px;padding:14px;background:#fff}
 .msg{max-width:84%;overflow-wrap:anywhere;transform-origin:0 100%}
 .msg p{padding:8px 13px;border-radius:19px 19px 19px 5px;background:var(--cloth);white-space:pre-line;width:fit-content}
@@ -117,7 +117,7 @@ input:not([type=checkbox]){width:100%;min-width:0;border:1.5px solid var(--line)
 .tabs{display:none}
 .stage>.dock{position:sticky;z-index:5}
 /* Stitched cloth signs on a rail, hemmed in the city's own print. The cloth moves; the area you press does not. */
-.dock{display:flex;gap:16px;padding:0 34px 14px;bottom:0;background:linear-gradient(#0000,color-mix(in oklab,var(--road) 80%,#0000) 46%,var(--road))}
+.dock{display:flex;gap:16px;padding:0 34px 14px;bottom:0;background:linear-gradient(#0000,color-mix(in oklab,var(--road) 70%,#0000) 46%,#0000)}
 .dock::before{content:"";position:absolute;left:12px;right:12px;top:0;height:10px;border-radius:6px;background:linear-gradient(#fff,#dbe0e8 35%,#6f7c90);box-shadow:0 7px 12px #0007,0 0 40px -4px var(--sky3)}
 .dock button{--dye:color-mix(in oklab,var(--sky3) 6%,#fff);--word:#112440;position:relative;flex:1 1 auto;padding:13px 0 0;background:none;border-radius:4px;perspective:620px;filter:drop-shadow(0 9px 7px #0008);transition:opacity .35s}.dock button:hover{background:none}.dock button[hidden]{display:none}
 .dock button::before{content:"";position:absolute;z-index:1;inset:-4px 8% auto;height:24px;background:radial-gradient(ellipse 6px 10px,#0000 62%,#dae4f4 66% 96%,#0000) 0 0/16px 24px no-repeat,radial-gradient(ellipse 6px 10px,#0000 62%,#dae4f4 66% 96%,#0000) 50% 0/16px 24px no-repeat,radial-gradient(ellipse 6px 10px,#0000 62%,#dae4f4 66% 96%,#0000) 100% 0/16px 24px no-repeat}
@@ -148,7 +148,7 @@ main h2{font-size:clamp(32px,4.6vw,68px);line-height:1.04;text-wrap:balance}
 .section-head{display:grid;gap:14px;justify-items:center;text-align:center;margin:0 auto 44px;max-width:1060px}.section-head p{font-size:18px;max-width:52ch}
 
 /* The walk past the gate: the page stays put while the camera moves along the belt. */
-main>#agents{max-width:none;padding-inline:0}.walk{height:330vh}.pin{position:sticky;top:0;height:100vh;height:100svh;overflow:clip}#gate{position:absolute;inset:0;width:100%;height:100%}
+main>#agents{max-width:none;padding-inline:0}.walk{height:330vh}.pin{position:sticky;top:0;height:100vh;height:100svh;overflow:clip}#gate{mask-image:linear-gradient(#0000,#000 26px);position:absolute;inset:0;width:100%;height:100%}
 .beats{position:absolute;inset:0;z-index:1;pointer-events:none;text-shadow:0 3px 22px #0a172ab8,0 0 2px #0a172a66}.beats span{position:absolute;left:0;right:0;top:clamp(26px,7vh,90px);text-align:center;padding:0 24px;opacity:0;transform:perspective(900px) rotateX(-70deg) translateY(40px);transform-origin:50% 0;transition:transform .7s cubic-bezier(.2,1.15,.4,1),opacity .35s}.beats .on{opacity:1;transform:none}.beats .past{transform:perspective(900px) rotateX(60deg) translateY(-50px)}
 #agents:not(.flat) #map,#agents.flat .pin{display:none}#agents.flat{padding:84px max(28px,calc(50vw - 610px))}#agents.flat .walk{height:auto}
 #map{display:grid;grid-template-columns:1fr 1fr 1.1fr 1.7fr 1.1fr;gap:44px;align-items:center}

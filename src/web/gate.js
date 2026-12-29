@@ -5,12 +5,12 @@
 import * as T from "./three.js";
 import { parcel, studio } from "./models.js";
 import { CLOTHS } from "./patterns.js";
-import { canvas as drawn, makePlanet, pacer, plainer } from "./space.js";
+import { canvas as drawn, makePlanet, pacer, gloss } from "./space.js";
 
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), smooth = (t) => t * t * (3 - 2 * t);
 const FONT = "'Dela Gothic One', sans-serif", BELT = 92, SPEED = 250;
 const CREW = [["order", "Order"], ["payment", "Payment"], ["delivery", "Delivery"], ["dispute", "Dispute"]];
-const DYES = ["#1f6bff", "#e01235", "#6f8299", "#0c1a33"];
+const DYES = ["#0057d9", "#e01235", "#6f8299", "#0c1a33"];
 /** What the ambient belt acts out: three requests with no money behind them, then one that is paid. */
 const ACTS = [["Fake receipt", 1], ["Refund me", 3], ["Paid order", 1, true], ["Boss said yes", 0], ["New address", 2], ["Paid order", 1, true], ["Half paid", 1], ["Price: 0", 0], ["Paid order", 1, true]];
 /** Where the camera is, and what it looks at, at each point of the scroll. The fourth stop is inside the ring. */
@@ -64,7 +64,7 @@ export function makeGate(view, still) {
     add(box(182, 108, 90), ink, 0, 54, 0, g); add(box(194, 10, 104), gold, 0, 112, 0, g); for (const x of [-86, 86]) add(box(9, 250, 9), gold, x, 125, 34, g);
     // A striped awning with a scalloped edge.
     for (let k = 0; k < 8; k++) { const m = k % 2 ? cream : dye, s = add(box(25, 5, 120), m, (k - 3.5) * 25, 262, 22, g); s.rotation.x = .34; add(new T.CylinderGeometry(12.5, 12.5, 5, 18, 1, false, 0, Math.PI).rotateX(Math.PI / 2).rotateZ(-Math.PI / 2), m, (k - 3.5) * 25, 241, 79, g); }
-    const sign = add(box(156, 44, 8), board(name, 156, 44, "#ffffff", "#113740"), 0, 318, 52, g); sign.scale.setScalar(1.14); for (const x of [-60, 60]) add(box(5, 40, 5), gold, x, 290, 44, g);
+    const sign = add(box(156, 44, 8), board(name, 156, 44, "#ffffff", "#0a1428"), 0, 318, 52, g); sign.scale.setScalar(1.14); for (const x of [-60, 60]) add(box(5, 40, 5), gold, x, 290, 44, g);
     const glowing = new T.PointLight(DYES[i], 0, 320, 1); glowing.position.set(0, 180, 70); g.add(glowing); jet(0, -12, 0, 1.25, g); crew[id] = { g, sign, glowing, hop: 0 };
   });
 
@@ -92,7 +92,7 @@ export function makeGate(view, still) {
 
   /* ---- requests ---- */
   const tickets = [], bits = [], cards = new Map(), coin = new T.CylinderGeometry(15, 15, 5, 26);
-  const card = (text, paid, dye) => { const k = text + paid + dye; if (!cards.has(k)) cards.set(k, board(text, 176, 74, paid ? "#1f6bff" : "#ffffff", paid ? "#ffffff" : "#0a1428")); return cards.get(k); };
+  const card = (text, paid, dye) => { const k = text + paid + dye; if (!cards.has(k)) cards.set(k, board(text, 176, 74, paid ? "#0057d9" : "#ffffff", paid ? "#ffffff" : "#0a1428")); return cards.get(k); };
   function ask(text, from, paid) {
     const o = new T.Group(), face2 = add(box(150, 63, 7), card(text, paid, DYES[from]), 0, 34, 0, o); face2.rotation.set(-.12, 0, 0); add(box(120, 7, 34), mat(DYES[from]), 0, 2, 0, o);
     o.position.set(SPOT[from], BELT + 190, -150); scene.add(o); const c = crew[CREW[from][0]]; c.hop = 1; tickets.push({ o, paid, t: 0, state: "drop", x: SPOT[from] });
@@ -140,12 +140,12 @@ export function makeGate(view, still) {
   let sharp = 2, wide = 0;
   function measure() { const w = view.clientWidth, h = view.clientHeight; if (!w || !h) return; wide = w; tall = w / h < 1; gl.setPixelRatio(Math.min(devicePixelRatio || 1, sharp)); gl.setSize(w, h, false); camera.aspect = w / h; camera.fov = tall ? 50 : w / h > 2.2 ? 38 : 40; camera.updateProjectionMatrix(); paint(); }
   function paint() { if (still && wide) render(1); }
-  let seen = false, last = 0, simple = false; const pace = pacer((pixels, plain) => { sharp = pixels; measure(); if (plain && !simple) { simple = true; plainer(gl, scene); } });
+  let seen = false, last = 0; const pace = pacer((pixels, plain) => { sharp = pixels; measure(); gloss(gl, scene, !plain); });
   dress("New York"); new ResizeObserver(measure).observe(view); new IntersectionObserver(([e]) => { seen = e.isIntersecting; }, { rootMargin: "80px" }).observe(view);
   if (matchMedia("(pointer:fine)").matches) addEventListener("pointermove", (e) => { gx = (e.clientX / innerWidth) * 2 - 1; gy = (e.clientY / innerHeight) * 2 - 1; }, { passive: true });
   if (still) { for (let i = 0; i < 400; i++) { move(1 / 60); } hot = shake = 0; paint(); }
   else requestAnimationFrame(function loop(t) {
-    requestAnimationFrame(loop); const raw = (t - last) / 1000; last = t; if (!seen || document.hidden || !wide) return; const dt = Math.min(raw, .05); move(dt); render(dt);
+    requestAnimationFrame(loop); const gap = (t - last) / 1000; last = t; if (!seen || document.hidden || !wide) return; const raw = pace.due(gap); if (!raw) return; const dt = Math.min(raw, .05); move(dt); render(dt);
     pace(raw);
   });
   return {

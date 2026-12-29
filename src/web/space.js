@@ -25,8 +25,8 @@ export function makePlanet() {
     void main(){vec3 N=normalize(vN),V=normalize(cameraPosition-vW);float m=texture2D(land,vUv).r,day=smoothstep(-.2,.42,dot(N,sun)),r=texture2D(sky,vUv).g;
     vec3 sea=mix(vec3(.008,.024,.062),vec3(.02,.2,.55),day),dry=mix(vec3(.028,.062,.125),vec3(.42,.56,.72),day)*(.55+.9*r);vec3 c=mix(sea,dry,m);
     float cl=texture2D(sky,vUv+vec2(time*.0009,0.)).r;cl=cl*cl*(3.-2.*cl);c=mix(c,vec3(.8,.9,1.)*(.055+day*1.05),cl*.82);
-    float rim=pow(1.-max(dot(N,V),0.),2.4);c+=mix(vec3(.1,.42,1.),vec3(1.,.08,.16),bad)*rim*(.5+day*1.3);gl_FragColor=vec4(c,1.);}` })); ball.add(earth);
-  const air = new T.Mesh(new T.SphereGeometry(1.07, 96, 64), new T.ShaderMaterial({ uniforms: shared, vertexShader: VERT, side: T.BackSide, transparent: true, depthWrite: false, blending: T.AdditiveBlending, fragmentShader: `uniform vec3 sun;uniform float bad;varying vec3 vN,vW;void main(){vec3 N=normalize(vN),V=normalize(cameraPosition-vW);float t=clamp(-dot(N,V)/.36,0.,1.),day=smoothstep(-.7,.7,dot(N,sun));gl_FragColor=vec4(mix(vec3(.16,.5,1.),vec3(1.,.1,.2),bad)*pow(t,2.6)*(.35+day*1.5),1.);}` })); group.add(air);
+    float rim=pow(1.-max(dot(N,V),0.),2.4);c=mix(c,dot(c,vec3(.3,.5,.2))*vec3(1.2,.12,.16),smoothstep(0.,.6,bad));c+=(vec3(.1,.42,1.)*(1.-smoothstep(0.,.5,bad))+vec3(1.,.06,.1)*smoothstep(.4,1.,bad))*rim*(.5+day*1.3);gl_FragColor=vec4(c,1.);}` })); ball.add(earth);
+  const air = new T.Mesh(new T.SphereGeometry(1.07, 96, 64), new T.ShaderMaterial({ uniforms: shared, vertexShader: VERT, side: T.BackSide, transparent: true, depthWrite: false, blending: T.AdditiveBlending, fragmentShader: `uniform vec3 sun;uniform float bad;varying vec3 vN,vW;void main(){vec3 N=normalize(vN),V=normalize(cameraPosition-vW);float t=clamp(-dot(N,V)/.36,0.,1.),day=smoothstep(-.7,.7,dot(N,sun));gl_FragColor=vec4((vec3(.16,.5,1.)*(1.-smoothstep(0.,.5,bad))+vec3(1.,.07,.12)*smoothstep(.4,1.,bad))*pow(t,2.6)*(.35+day*1.5),1.);}` })); group.add(air);
   // Every city with more than 120,000 people, as a light.
   const list = CITIES.split("|").map((c) => c.split(" ").map(Number)), at = new Float32Array(list.length * 3), size = new Float32Array(list.length); list.forEach(([x, y, p], i) => { place(x / 10, y / 10, 1.0015).toArray(at, i * 3); size[i] = .55 + (p - 50) * .075; });
   const dots = new T.BufferGeometry(); dots.setAttribute("position", new T.BufferAttribute(at, 3)); dots.setAttribute("size", new T.BufferAttribute(size, 1));
@@ -64,13 +64,28 @@ export function makeOrbit() {
   };
 }
 
-/** Watches how long frames take and asks for a lighter picture within about a second when a device struggles: fewer pixels first, then no shadows or gloss. */
-export function pacer(lighten) {
-  const STEPS = [2, 1.25, .8, .45]; let level = (devicePixelRatio || 1) > 1.25 ? 0 : 1, sum = 0, n = -3;
-  return (raw) => { if (raw > 2 || ++n < 1) return; sum += raw; if (n < 3 || (n < 50 && sum < 1.2)) return; const each = sum / n; sum = n = 0; if (each < .03 || level > 2 || (level === 2 && each < .05)) return; level = Math.min(3, level + (each > .1 ? 2 : 1)); lighten(STEPS[level], level > 1); };
+/**
+ * Keeps the motion smooth without ever blurring the picture below two thirds of the screen's own sharpness.
+ * It waits until the page has settled, judges by the typical frame rather than the odd slow one,
+ * gives up shadows and gloss before sharpness, and takes back what it gave up when there is room.
+ */
+export function pacer(apply) {
+  const full = Math.min(devicePixelRatio || 1, 2), STEPS = [[full, false], [full, true], [Math.max(1, full * .8), true], [Math.max(1, full * .67), true]].filter(([p], i, all) => i < 2 || p < all[i - 1][0]);
+  let level = 0, wait = 5, took = [], sum = 0, calm = 0, cost = 0, owed = 0; const failed = STEPS.map(() => 0);
+  const go = (n) => { level = n; wait = 1.2; calm = 0; apply(...STEPS[n]); };
+  const pace = (raw) => {
+    if (raw > 1 || cost) return; if (wait > 0) { wait -= Math.max(raw, 1 / 60); took = []; sum = 0; return; }
+    took.push(raw); sum += raw; if (took.length < 12 || sum < 1.5) return;
+    const each = took.sort((a, b) => a - b)[took.length >> 1]; took = []; sum = 0;
+    if (each > .03) { if (level < STEPS.length - 1) { failed[level]++; go(level + 1); } else if (each > .1) cost = each; }
+    else if (each < .0185 && level && failed[level - 1] < 2) { if (++calm > 2) go(level - 1); } else calm = 0;
+  };
+  /** Time to draw for, or 0 to sit this one out: without a graphics chip the drawing rests half the time, so the page stays quick to use. */
+  pace.due = (raw) => { owed += raw; if (owed < cost * 2) return 0; const t = owed; owed = 0; return t; };
+  return pace;
 }
-/** The simplest look: no shadows, no lacquer, no velvet sheen. */
-export const plainer = (gl, scene) => { gl.shadowMap.enabled = false; scene.traverse((o) => { if (o.isLight) o.castShadow = false; if (o.material) for (const m of [].concat(o.material)) { if (m.isMeshPhysicalMaterial) m.clearcoat = m.sheen = 0; m.needsUpdate = true; } }); };
+/** Shadows, lacquer and velvet sheen, on or off. */
+export const gloss = (gl, scene, on) => { if (gl.shadowMap.enabled === on) return; gl.shadowMap.enabled = on; scene.traverse((o) => { if (o.isLight) { o.userData.casts ??= o.castShadow; o.castShadow = on && o.userData.casts; } if (o.material) for (const m of [].concat(o.material)) { if (m.isMeshPhysicalMaterial) { m.userData.coat ??= [m.clearcoat, m.sheen]; [m.clearcoat, m.sheen] = on ? m.userData.coat : [0, 0]; } m.needsUpdate = true; } }); };
 
 /** Stars behind the whole page. They stretch into lines when the page moves fast, and jump to warp when asked. */
 export function makeStars(view, still) {

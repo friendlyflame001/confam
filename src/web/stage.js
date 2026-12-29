@@ -5,7 +5,7 @@
 import * as T from "./three.js";
 import { MODELS, parcel, printed, studio } from "./models.js";
 import { CLOTHS } from "./patterns.js";
-import { makeOrbit, pacer, plainer } from "./space.js";
+import { makeOrbit, pacer, gloss } from "./space.js";
 
 const COLS = 97, ROWS = 25, DEPTH = 270, FAR = 1500, FULL = 1.32;
 /** The curtain colour in each city. Its own printed cloth is the border at the hem. */
@@ -232,7 +232,7 @@ export function makeStage(canvas, booth, still, { pick, turned } = {}) {
   }
   const settle = () => { if (!still) return; amount = hem = target; speed = hemSpeed = 0; time += 1; render(1); };
   wear("New York"); measure();
-  let visible = true, last = 0, simple = false; const pace = pacer((pixels, plain) => { sharp = pixels; measureSize(); if (plain && !simple) { simple = true; plainer(gl, scene); } });
+  let visible = true, last = 0; const pace = pacer((pixels, plain) => { sharp = pixels; measureSize(); gloss(gl, scene, !plain); });
   new IntersectionObserver(([e]) => { visible = e.isIntersecting; }).observe(canvas);
   new ResizeObserver(() => { measure(); settle(); }).observe(booth);
   // Text above the stall can change height, which moves the stall without resizing it.
@@ -242,7 +242,7 @@ export function makeStage(canvas, booth, still, { pick, turned } = {}) {
   else addEventListener("scroll", () => { goalY = clamp(scrollY / innerHeight, 0, 1) * 1.6; }, { passive: true });
   if (!still) requestAnimationFrame(function loop(t) {
     requestAnimationFrame(loop);
-    const raw = (t - last) / 1000, dt = Math.min(raw, .05); last = t; if (!visible || document.hidden || !W) return;
+    const gap = (t - last) / 1000; last = t; if (!visible || document.hidden || !W) return; const raw = pace.due(gap), dt = Math.min(raw, .05); if (!raw) return;
     step(dt);
     if (swap) { swap.t += dt; if (!swap.done && swap.t > .95) { swap.done = true; wear(swap.city); punch(0, 0, .8); } target = swap.t < 1.1 ? 0 : wanted; if (swap.t > 1.1) swap = null; } else target = wanted;
     fly(dt); render(dt, Math.min(raw, .3));

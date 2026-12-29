@@ -48,8 +48,8 @@ export function makePhones(phones, still) {
   let busy = 0, last = 0;
   const wake = () => { if (lazy) draw(); else if (!busy) { last = performance.now(); busy = requestAnimationFrame(run); } };
   // A device that cannot keep up gets still metal: one good picture, and no more work.
-  let late = 0, lazy = false;
-  function run(t) { const raw = (t - last) / 1000, dt = Math.min(.2, raw); last = t; if (raw > .09 && ++late > 3) { lazy = true; sweep = tilt = nod = goal = nodGoal = busy = 0; draw(); return; } tilt += (goal - tilt) * Math.min(1, dt * 5); nod += (nodGoal - nod) * Math.min(1, dt * 5); sweep *= Math.exp(-dt * 1.3); if (sweep < .004) sweep = 0; draw(); busy = sweep || Math.abs(goal - tilt) > .004 || Math.abs(nodGoal - nod) > .004 ? requestAnimationFrame(run) : 0; }
+  let late = 0, lazy = false, born = performance.now();
+  function run(t) { const raw = (t - last) / 1000, dt = Math.min(.2, raw); last = t; late = raw > .09 && t - born > 5000 ? late + 1 : 0; if (late > 5) { lazy = true; sweep = tilt = nod = goal = nodGoal = busy = 0; draw(); return; } tilt += (goal - tilt) * Math.min(1, dt * 5); nod += (nodGoal - nod) * Math.min(1, dt * 5); sweep *= Math.exp(-dt * 1.3); if (sweep < .004) sweep = 0; draw(); busy = sweep || Math.abs(goal - tilt) > .004 || Math.abs(nodGoal - nod) > .004 ? requestAnimationFrame(run) : 0; }
   new ResizeObserver(() => { if (still) draw(); else wake(); }).observe(phones[0]); addEventListener("resize", () => (still ? draw() : wake()));
   if (!still) { if (matchMedia("(pointer:fine)").matches) addEventListener("pointermove", (e) => { if (lazy || scrollY > innerHeight) return; goal = (e.clientX / innerWidth) * 2 - 1; nodGoal = (e.clientY / innerHeight) * 2 - 1; wake(); }, { passive: true }); else addEventListener("scroll", () => { if (lazy) return; goal = Math.min(3, scrollY / innerHeight) * .8; wake(); }, { passive: true }); }
   draw();
