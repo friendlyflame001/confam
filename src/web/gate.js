@@ -5,7 +5,7 @@
 import * as T from "./three.js";
 import { parcel, studio } from "./models.js";
 import { CLOTHS } from "./patterns.js";
-import { canvas as drawn, makePlanet, pacer, gloss } from "./space.js";
+import { canvas as drawn, makePlanet, pacer, prepare, gloss } from "./space.js";
 
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), smooth = (t) => t * t * (3 - 2 * t);
 const FONT = "'Dela Gothic One', sans-serif", BELT = 92, SPEED = 250;
@@ -141,13 +141,14 @@ export function makeGate(view, still) {
   function measure() { const w = view.clientWidth, h = view.clientHeight; if (!w || !h) return; wide = w; tall = w / h < 1; gl.setPixelRatio(Math.min(devicePixelRatio || 1, sharp)); gl.setSize(w, h, false); camera.aspect = w / h; camera.fov = tall ? 50 : w / h > 2.2 ? 38 : 40; camera.updateProjectionMatrix(); paint(); }
   function paint() { if (still && wide) render(1); }
   let seen = false, last = 0; const pace = pacer((pixels, plain) => { sharp = pixels; measure(); gloss(gl, scene, !plain); });
-  dress("New York"); new ResizeObserver(measure).observe(view); new IntersectionObserver(([e]) => { seen = e.isIntersecting; }, { rootMargin: "80px" }).observe(view);
+  dress("New York"); new ResizeObserver(measure).observe(view); new IntersectionObserver(([e]) => { seen = e.isIntersecting; }, { rootMargin: "-2px" }).observe(view);
   if (matchMedia("(pointer:fine)").matches) addEventListener("pointermove", (e) => { gx = (e.clientX / innerWidth) * 2 - 1; gy = (e.clientY / innerHeight) * 2 - 1; }, { passive: true });
   if (still) { for (let i = 0; i < 400; i++) { move(1 / 60); } hot = shake = 0; paint(); }
   else requestAnimationFrame(function loop(t) {
     requestAnimationFrame(loop); const gap = (t - last) / 1000; last = t; if (!seen || document.hidden || !wide) return; const raw = pace.due(gap); if (!raw) return; const dt = Math.min(raw, .05); move(dt); render(dt);
     pace(raw);
   });
+  prepare(gl, scene, camera).then(() => { if (wide) render(0); });
   return {
     dress,
     /** How far the visitor has scrolled through the scene, from 0 to 1. */

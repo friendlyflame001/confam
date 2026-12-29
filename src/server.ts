@@ -26,7 +26,7 @@ const WEB = new URL("./web/", import.meta.url);
 const FILES: Record<string, [string, string]> = {
   "/": ["index.html", "text/html; charset=utf-8"], "/app.js": ["app.js", "text/javascript; charset=utf-8"], ...Object.fromEntries(["stage", "models", "patterns", "three", "replay", "ledger", "sound", "space", "earth", "gate", "phone"].map((f) => [`/${f}.js`, [`${f}.js`, "text/javascript; charset=utf-8"]])), "/goods.js": ["goods.js", "text/javascript; charset=utf-8"],
   "/style.css": ["style.css", "text/css; charset=utf-8"], "/icon.svg": ["icon.svg", "image/svg+xml"], "/icon-dark.svg": ["icon-dark.svg", "image/svg+xml"], "/manifest.json": ["manifest.json", "application/manifest+json"],
-  "/icon-180.png": ["icon-180.png", "image/png"], "/icon-512.png": ["icon-512.png", "image/png"], "/share.png": ["share.png", "image/png"],
+  "/icon-180.png": ["icon-180.png", "image/png"], "/icon-512.png": ["icon-512.png", "image/png"], "/share.png": ["share.png", "image/png"], "/sky.webp": ["sky.webp", "image/webp"],
 };
 
 /** Page files, read and compressed once. */
@@ -35,7 +35,7 @@ function asset(name: string) {
   let hit = cache.get(name);
   if (!hit) {
     const raw = readFileSync(new URL(name, WEB));
-    cache.set(name, hit = { raw, zip: name.endsWith(".png") ? null : gzipSync(raw), tag: `"${createHash("sha256").update(raw).digest("base64url").slice(0, 20)}"` });
+    cache.set(name, hit = { raw, zip: /\.(png|webp)$/.test(name) ? null : gzipSync(raw), tag: `"${createHash("sha256").update(raw).digest("base64url").slice(0, 20)}"` });
   }
   return hit;
 }

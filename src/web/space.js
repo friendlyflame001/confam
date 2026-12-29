@@ -6,25 +6,23 @@ export const PLACES = { "New York": [-74, 40.7], Lagos: [3.4, 6.5], Mumbai: [72.
 export const canvas = (w, h, draw) => { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d")); const t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; return t; };
 export const glow = canvas(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, "#fff"); r.addColorStop(.16, "#ffffffd0"); r.addColorStop(.4, "#ffffff38"); r.addColorStop(1, "#fff0"); g.fillStyle = r; g.fillRect(0, 0, 64, 64); });
 const place = (lon, lat, r = 1) => { const a = ((lon + 180) * Math.PI) / 180, b = ((90 - lat) * Math.PI) / 180; return new T.Vector3(-Math.sin(b) * Math.cos(a) * r, Math.cos(b) * r, Math.sin(b) * Math.sin(a) * r); };
-/** Clouds and ground texture, worked out once on the sphere so there is no seam. Red is cloud, green is ground. */
-let sky; const weather = () => sky ??= (() => {
-  const hash = (x, y, z) => { const v = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453; return v - Math.floor(v); }, mix = (a, b, t) => a + (b - a) * t;
-  const noise = (x, y, z) => { const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z); let a = x - i, b = y - j, c = z - k; a *= a * (3 - 2 * a); b *= b * (3 - 2 * b); c *= c * (3 - 2 * c); return mix(mix(mix(hash(i, j, k), hash(i + 1, j, k), a), mix(hash(i, j + 1, k), hash(i + 1, j + 1, k), a), b), mix(mix(hash(i, j, k + 1), hash(i + 1, j, k + 1), a), mix(hash(i, j + 1, k + 1), hash(i + 1, j + 1, k + 1), a), b), c); };
-  const fbm = (x, y, z, n) => { let a = .5, v = 0; while (n--) { v += a * noise(x, y, z); x = x * 2.03 + 7.1; y = y * 2.03 + 7.1; z = z * 2.03 + 7.1; a *= .5; } return v; };
-  const W = 720, H = 360, t = canvas(W, H, (g) => { const d = g.createImageData(W, H); for (let y = 0, o = 0; y < H; y++) for (let x = 0; x < W; x++, o += 4) { const p = place((x / W) * 360 - 180, 90 - (y / H) * 180), q = 1.6 * fbm(p.x * 4.4, p.y * 4.4, p.z * 4.4, 3), c = (fbm(p.x * 2.6 + q, p.y * 2.6 + q, p.z * 2.6 + q, 5) - .5) / .28; d.data[o] = 255 * Math.max(0, Math.min(1, c)); d.data[o + 1] = 255 * fbm(p.x * 9, p.y * 9, p.z * 9, 4); d.data[o + 3] = 255; } g.putImageData(d, 0, 0); });
-  t.colorSpace = T.NoColorSpace ?? ""; return t;
-})();
+/** Clouds (top half) and ground texture (bottom half), worked out beforehand by tools/sky.cjs so the page has nothing to calculate. */
+const sky = new T.Texture(); sky.wrapS = T.RepeatWrapping; sky.generateMipmaps = false; sky.minFilter = T.LinearFilter;
+const skyReady = fetch("/sky.webp").then((r) => r.blob()).then((b) => createImageBitmap(b, { imageOrientation: "flipY" })).then((b) => { sky.flipY = false; sky.image = b; sky.needsUpdate = true; }).catch(() => {});
+/** Prepare a scene's shaders and pictures away from the page's own work, so its first frame is not a long one. */
+export const prepare = (gl, scene, camera) => Promise.race([skyReady.then(() => gl.compileAsync(scene, camera)), new Promise((ok) => setTimeout(ok, 5000))]).catch(() => {});
 const VERT = `varying vec2 vUv;varying vec3 vN,vP,vW;void main(){vUv=uv;vP=position;vN=normalize(mat3(modelMatrix)*normal);vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`;
 
+let drawn;
 /** An Earth one unit in radius. `face` turns it until a city sits under a given direction. */
 export function makePlanet() {
   const group = new T.Group(), ball = new T.Group(); group.add(ball);
-  const land = canvas(2048, 1024, (g) => { g.fillStyle = "#000"; g.fillRect(0, 0, 2048, 1024); g.fillStyle = "#fff"; for (const ring of LAND.split("|")) { const p = ring.split(" "); g.beginPath(); for (let i = 0; i < p.length; i += 2) g.lineTo(((+p[i] + 1800) / 3600) * 2048, ((900 - p[i + 1]) / 1800) * 1024); g.fill(); } });
+  const land = drawn ??= canvas(2048, 1024, (g) => { g.fillStyle = "#000"; g.fillRect(0, 0, 2048, 1024); g.fillStyle = "#fff"; for (const ring of LAND.split("|")) { const p = ring.split(" "); g.beginPath(); for (let i = 0; i < p.length; i += 2) g.lineTo(((+p[i] + 1800) / 3600) * 2048, ((900 - p[i + 1]) / 1800) * 1024); g.fill(); } });
   const shared = { time: { value: 0 }, sun: { value: new T.Vector3(-.62, .5, -.45).normalize() }, bad: { value: 0 } };
-  const earth = new T.Mesh(new T.SphereGeometry(1, 128, 96), new T.ShaderMaterial({ uniforms: { ...shared, land: { value: land }, sky: { value: weather() } }, vertexShader: VERT, fragmentShader: `uniform sampler2D land,sky;uniform float time,bad;uniform vec3 sun;varying vec2 vUv;varying vec3 vN,vP,vW;
-    void main(){vec3 N=normalize(vN),V=normalize(cameraPosition-vW);float m=texture2D(land,vUv).r,day=smoothstep(-.2,.42,dot(N,sun)),r=texture2D(sky,vUv).g;
+  const earth = new T.Mesh(new T.SphereGeometry(1, 128, 96), new T.ShaderMaterial({ uniforms: { ...shared, land: { value: land }, sky: { value: sky } }, vertexShader: VERT, fragmentShader: `uniform sampler2D land,sky;uniform float time,bad;uniform vec3 sun;varying vec2 vUv;varying vec3 vN,vP,vW;
+    void main(){vec3 N=normalize(vN),V=normalize(cameraPosition-vW);float m=texture2D(land,vUv).r,day=smoothstep(-.2,.42,dot(N,sun)),r=texture2D(sky,vec2(vUv.x,vUv.y*.5)).r;
     vec3 sea=mix(vec3(.008,.024,.062),vec3(.02,.2,.55),day),dry=mix(vec3(.028,.062,.125),vec3(.42,.56,.72),day)*(.55+.9*r);vec3 c=mix(sea,dry,m);
-    float cl=texture2D(sky,vUv+vec2(time*.0009,0.)).r;cl=cl*cl*(3.-2.*cl);c=mix(c,vec3(.8,.9,1.)*(.055+day*1.05),cl*.82);
+    float cl=texture2D(sky,vec2(vUv.x+time*.0009,.5+vUv.y*.5)).r;cl=cl*cl*(3.-2.*cl);c=mix(c,vec3(.8,.9,1.)*(.055+day*1.05),cl*.82);
     float rim=pow(1.-max(dot(N,V),0.),2.4);c=c*(1.-smoothstep(0.,.42,bad))+dot(c,vec3(.3,.5,.2))*vec3(1.2,.12,.16)*smoothstep(.34,1.,bad);c+=(vec3(.1,.42,1.)*(1.-smoothstep(0.,.5,bad))+vec3(1.,.06,.1)*smoothstep(.4,1.,bad))*rim*(.5+day*1.3);gl_FragColor=vec4(c,1.);}` })); ball.add(earth);
   const air = new T.Mesh(new T.SphereGeometry(1.07, 96, 64), new T.ShaderMaterial({ uniforms: shared, vertexShader: VERT, side: T.BackSide, transparent: true, depthWrite: false, blending: T.AdditiveBlending, fragmentShader: `uniform vec3 sun;uniform float bad;varying vec3 vN,vW;void main(){vec3 N=normalize(vN),V=normalize(cameraPosition-vW);float t=clamp(-dot(N,V)/.36,0.,1.),day=smoothstep(-.7,.7,dot(N,sun));gl_FragColor=vec4((vec3(.16,.5,1.)*(1.-smoothstep(0.,.5,bad))+vec3(1.,.07,.12)*smoothstep(.4,1.,bad))*pow(t,2.6)*(.35+day*1.5),1.);}` })); group.add(air);
   // Every city with more than 120,000 people, as a light.
@@ -105,6 +103,6 @@ export function makeStars(view, still) {
   }
   size(); addEventListener("resize", () => { if (innerWidth !== w || Math.abs(innerHeight - h) > 140) { size(); if (still) draw(0); } });
   if (matchMedia("(pointer:fine)").matches) addEventListener("pointermove", (e) => { gx = (e.clientX / innerWidth) * 2 - 1; gy = (e.clientY / innerHeight) * 2 - 1; }, { passive: true });
-  if (still) draw(0); else { warp = 1.5; requestAnimationFrame(draw); }
+  if (still) draw(0); else requestAnimationFrame(draw);
   return { jump(n = 1) { if (!still) warp = Math.max(warp, n); } };
 }

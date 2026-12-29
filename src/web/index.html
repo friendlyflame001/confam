@@ -17,11 +17,12 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&display=block"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..800&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@800&text=%E2%82%A6%E2%82%B9&display=swap">
 <link rel="stylesheet" href="/style.css">
-<link rel="modulepreload" href="/three.js"><link rel="modulepreload" href="/stage.js"><link rel="modulepreload" href="/models.js"><link rel="modulepreload" href="/patterns.js"><link rel="modulepreload" href="/space.js"><link rel="modulepreload" href="/earth.js"><link rel="modulepreload" href="/phone.js"><link rel="modulepreload" href="/gate.js">
+<link rel="preload" href="/sky.webp" as="fetch" crossorigin><link rel="modulepreload" href="/three.js"><link rel="modulepreload" href="/stage.js"><link rel="modulepreload" href="/models.js"><link rel="modulepreload" href="/patterns.js"><link rel="modulepreload" href="/space.js"><link rel="modulepreload" href="/earth.js"><link rel="modulepreload" href="/phone.js"><link rel="modulepreload" href="/gate.js">
 </head>
 <body>
 <canvas id="stars" aria-hidden="true"></canvas>
-<div class="stage opening" id="stage">
+<div class="stage opening wait" id="stage">
+  <div id="boot" aria-hidden="true"><img src="/icon-dark.svg" alt="" width="96" height="96"></div>
   <canvas id="cloth" aria-hidden="true"></canvas>
   <header class="top">
     <a class="mark" href="#stage"><img src="/icon-dark.svg" alt="" width="44" height="44">Confam</a>

@@ -5,7 +5,7 @@
 import * as T from "./three.js";
 import { MODELS, parcel, printed, studio } from "./models.js";
 import { CLOTHS } from "./patterns.js";
-import { makeOrbit, pacer, gloss } from "./space.js";
+import { makeOrbit, pacer, prepare, gloss as polish } from "./space.js";
 
 const COLS = 97, ROWS = 25, DEPTH = 270, FAR = 1500, FULL = 1.32;
 /** The curtain colour in each city. Its own printed cloth is the border at the hem. */
@@ -232,7 +232,7 @@ export function makeStage(canvas, booth, still, { pick, turned } = {}) {
   }
   const settle = () => { if (!still) return; amount = hem = target; speed = hemSpeed = 0; time += 1; render(1); };
   wear("New York"); measure();
-  let visible = true, last = 0; const pace = pacer((pixels, plain) => { sharp = pixels; measureSize(); gloss(gl, scene, !plain); });
+  let visible = true, last = 0; const pace = pacer((pixels, plain) => { sharp = pixels; measureSize(); polish(gl, scene, !plain); });
   new IntersectionObserver(([e]) => { visible = e.isIntersecting; }).observe(canvas);
   new ResizeObserver(() => { measure(); settle(); }).observe(booth);
   // Text above the stall can change height, which moves the stall without resizing it.
@@ -240,9 +240,10 @@ export function makeStage(canvas, booth, still, { pick, turned } = {}) {
   setInterval(() => document.hidden || follow(), 200); document.fonts?.ready.then(follow);
   if (matchMedia("(pointer:fine)").matches) addEventListener("pointermove", (e) => { goalX = (e.clientX / innerWidth) * 2 - 1; goalY = (e.clientY / innerHeight) * 2 - 1; }, { passive: true });
   else addEventListener("scroll", () => { goalY = clamp(scrollY / innerHeight, 0, 1) * 1.6; }, { passive: true });
+  let begun = still;
   if (!still) requestAnimationFrame(function loop(t) {
     requestAnimationFrame(loop);
-    const gap = (t - last) / 1000; last = t; if (!visible || document.hidden || !W) return; const raw = pace.due(gap), dt = Math.min(raw, .05); if (!raw) return;
+    const gap = (t - last) / 1000; last = t; if (!begun || !visible || document.hidden || !W) return; const raw = pace.due(gap), dt = Math.min(raw, .05); if (!raw) return;
     step(dt);
     if (swap) { swap.t += dt; if (!swap.done && swap.t > .95) { swap.done = true; wear(swap.city); punch(0, 0, .8); } target = swap.t < 1.1 ? 0 : wanted; if (swap.t > 1.1) swap = null; } else target = wanted;
     fly(dt); render(dt, Math.min(raw, .3));
@@ -250,6 +251,10 @@ export function makeStage(canvas, booth, still, { pick, turned } = {}) {
   });
 
   return {
+    /** Get every shader and picture ready with one unseen frame, so the opening starts at full speed. */
+    async ready() { await prepare(gl, scene, camera); if (still) return settle(); intro = 1; render(0); },
+    /** Drop the shop into orbit. */
+    begin() { if (begun) return; intro = 0; born = time; begun = true; },
     /** Draw the curtains, hang the new city's cloth behind them, and open again. */
     dress(city) { if (city === worn || swap?.city === city) return; if (still || !revealed && time < .5) { wear(city); settle(); } else swap = { city, t: 0, done: false }; },
     open(v) { if (v === wanted) return; if (v === 1) { revealed = time; joy = still ? 0 : 1; } wanted = target = v; settle(); },

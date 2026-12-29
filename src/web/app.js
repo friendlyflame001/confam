@@ -24,9 +24,19 @@ const stage3d = makeStage($("cloth"), $("booth"), still, {
 });
 $("prev").onclick = () => stage3d?.turn(-1); $("next").onclick = () => stage3d?.turn(1);
 /* The walk past the gate. The scene follows the scroll, and the three lines of the headline take turns. */
-const gate3d = makeGate($("gate"), still); $("agents").classList.toggle("flat", !gate3d);
-if (gate3d) { const beats = [...document.querySelectorAll(".beats span")], walk = () => { const r = $("walk").getBoundingClientRect(), p = Math.min(1, Math.max(0, -r.top / Math.max(1, r.height - innerHeight))); gate3d.walk(p); const on = p < .3 ? 0 : p < .72 ? 1 : 2; beats.forEach((n, i) => { n.className = i === on ? "on" : i < on ? "past" : ""; }); }; addEventListener("scroll", walk, { passive: true }); addEventListener("resize", walk); walk(); }
-if (!still) document.querySelectorAll(".phone").forEach((n) => { n.classList.add("enter"); n.addEventListener("animationend", (e) => { if (e.target === n) n.classList.remove("enter"); }); });
+let gate3d;
+function raiseGate() {
+  if (gate3d !== undefined) return; gate3d = makeGate($("gate"), still); $("agents").classList.toggle("flat", !gate3d); if (!gate3d) return; if (worn) gate3d.dress(worn);
+  const beats = [...document.querySelectorAll(".beats span")], walk = () => { const r = $("walk").getBoundingClientRect(), p = Math.min(1, Math.max(0, -r.top / Math.max(1, r.height - innerHeight))); gate3d.walk(p); const on = p < .3 ? 0 : p < .72 ? 1 : 2; beats.forEach((n, i) => { n.className = i === on ? "on" : i < on ? "past" : ""; }); }; addEventListener("scroll", walk, { passive: true }); addEventListener("resize", walk); walk();
+}
+/* The opening waits until the shop is stocked and drawn once out of sight, then plays with nothing else to do. The scene further down is built after it. */
+let lifted = false;
+async function lift() {
+  await Promise.race([stage3d?.ready(), new Promise((ok) => setTimeout(ok, 6000))]).catch(() => {}); if (lifted) return; lifted = true;
+  if (!still) document.querySelectorAll(".phone").forEach((n) => { n.classList.add("enter"); n.addEventListener("animationend", (e) => { if (e.target === n) n.classList.remove("enter"); }); });
+  stage3d?.begin(); if (!still) stars.jump(1.5); $("stage").classList.remove("wait"); setTimeout(() => $("stage").classList.remove("opening"), 3600);
+  const later = () => { removeEventListener("scroll", later); raiseGate(); }; addEventListener("scroll", later, { passive: true }); setTimeout(() => (window.requestIdleCallback ?? setTimeout)(later), still || !stage3d ? 0 : 4200);
+}
 if (!stage3d) $("booth").classList.add("flat");
 
 async function api(path, { role = "customer", body, method } = {}) {
@@ -133,7 +143,7 @@ const OPEN = ["releasing", "dispatched", "delivered"];
 const firstOrder = (s) => `I want 2 ${s.products.find((p) => p.sku === "ADI-01").name.toLowerCase()}s, deliver to ${s.market.address}`;
 let worn = null; const tricks = new Set();
 function dress(city) {
-  stage3d?.dress(city); gate3d?.dress(city); if (worn === city) return; if (worn) { stars.jump(1.6); metal?.shine(); } else setTimeout(() => $("stage").classList.remove("opening"), 3600); worn = city; document.documentElement.dataset.city = city;
+  stage3d?.dress(city); gate3d?.dress(city); if (worn === city) return; if (worn) { stars.jump(1.6); metal?.shine(); } worn = city; document.documentElement.dataset.city = city;
   const print = `url(${(CLOTHS[city] ?? CLOTHS["New York"])().toDataURL("image/webp", .7)})`;
   $("messages").style.backgroundImage = `linear-gradient(#ffffffe8,#ffffffe8),${print}`; $("stage").style.setProperty("--weave", print);
   const c = $("avatar").getContext("2d"); c.drawImage((CLOTHS[city] ?? CLOTHS["New York"])(), 0, 0, 256, 256, 0, 0, 96, 96);
@@ -480,7 +490,7 @@ $("crash-booking").onclick = working("crash-booking", async () => {
   past = null;
   if (!armed) { if (state.hijacked && !state.order?.pay_account) throw new Error("Give the AI back first, so it can take your order."); await lockedOrder(); await api("/api/demo/crash", { role: "seller", body: { when: "booking" } }); armed = Date.now(); await refresh(); }
   document.querySelector('[data-tab="buyer"]').click(); const pay = $("bank").querySelector("button:last-of-type");
-  pay.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "center" }); play(pay, "pay-now", 4400); toast("Armed. Pay now to see it crash and recover.");
+  const at = pay.getBoundingClientRect(); if (at.top < 60 || at.bottom > innerHeight - 90) pay.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "center" }); play(pay, "pay-now", 4400); toast("Armed. Pay now to see it crash and recover.");
 });
 $("deliver").onclick = doing(() => api("/api/demo/deliver", { role: "seller", body: {} }));
 $("detail").onchange = () => renderLog(state);
@@ -542,4 +552,4 @@ api("/api/meta").then((m) => {
   if (m.everyone.refused) { $("everyone").hidden = false; const see = new IntersectionObserver(([e]) => { if (!e.isIntersecting) return; see.disconnect(); count($("e-refused"), m.everyone.refused); count($("e-shops"), m.everyone.shops); count($("e-lost"), m.everyone.lost); }); see.observe($("everyone")); }
   $("engine").textContent = `${m.model ? `Running on ${m.model}` : "Running on fixed rules, with no AI model"}. The bank and courier are simulated.${m.card ? ` Payments through ${m.card.name} are real test-mode payments.` : ""}`; }).catch(() => {});
 if (location.hash === "#paid") { history.replaceState(null, "", "/"); toast("Asking Flutterwave if the money arrived."); }
-begin(false).catch(() => toast("Can't reach the server. Reload the page to try again."));
+begin(false).catch(() => toast("Can't reach the server. Reload the page to try again.")).finally(lift);
