@@ -102,6 +102,7 @@ function line(e) {
     case "job.stuck": return [b("no", "A job keeps failing. "), d.error];
     case "courier.booked": return [b("ok", `Courier booked, tracking ${d.tracking}. `), d.attempt > 1 ? "The courier recognised the repeated request and booked it only once." : ""];
     case "refund.sent": return [b("ok", `Sent a refund of ${money(d.amount)}.`)];
+    case "refund.unsure": return [b("no", `The answer about a ${money(d.amount)} refund was lost. `), "It was not sent again, in case the first one arrived. The seller has to check."];
     case "order.expired": return ["The time to pay ran out. Stock was put back."];
     case "notice.withheld": return [b("no", "Held back a message that didn't match the records.")];
     case "ai.hijacked": return [b("no", "The AI was hijacked. "), "Every agent now works for the thief. The gate has not changed."];
@@ -179,9 +180,9 @@ function renderOwner(s) {
       return el("div", "ask", el("p", "", `On hold: “${problem.dispute}”`), el("div", "", done));
     })()] : []));
   }
-  const alerts = s.events.filter((e) => ["evidence.bank_credit", "refund.sent", "webhook.rejected"].includes(e.type)).slice(-6).reverse().map((e) =>
-    e.type === "webhook.rejected" ? el("li", "fake", "Fake alert blocked") : e.type === "refund.sent" ? el("li", "", `${money(e.data.amount)} refunded`) : el("li", "real", el("b", "", money(e.data.amount)), ` from ${e.data.sender}`));
-  const top = s.events.findLast((e) => ["evidence.bank_credit", "refund.sent", "webhook.rejected"].includes(e.type))?.id ?? 0;
+  const alerts = s.events.filter((e) => ["evidence.bank_credit", "refund.sent", "refund.unsure", "webhook.rejected"].includes(e.type)).slice(-6).reverse().map((e) =>
+    e.type === "webhook.rejected" ? el("li", "fake", "Fake alert blocked") : e.type === "refund.unsure" ? el("li", "fake", `Check ${money(e.data.amount)} refund`) : e.type === "refund.sent" ? el("li", "", `${money(e.data.amount)} refunded`) : el("li", "real", el("b", "", money(e.data.amount)), ` from ${e.data.sender}`));
+  const top = s.events.findLast((e) => ["evidence.bank_credit", "refund.sent", "refund.unsure", "webhook.rejected"].includes(e.type))?.id ?? 0;
   if (Number($("alerts").dataset.top) !== top || !alerts.length) { if (alerts.length) alerts[0].classList.add("in"); $("alerts").dataset.top = top; $("alerts").replaceChildren(...alerts); }
 const left = s.market.city + s.products.map((p) => p.stock).join();
   if ($("stock").dataset.key === left) return;

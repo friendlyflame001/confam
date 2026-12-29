@@ -13,8 +13,12 @@ export interface CardPayments {
   open(ref: string, amount: Minor, currency: Currency, returnTo: string): Promise<string>;
   /** What arrived under our reference, or null if nothing did. */
   find(ref: string): Promise<(Credit & { currency: string }) | null>;
+  /** Throws `Refused` when Flutterwave says no. Any other error means we can't know whether it was sent. */
   refund(r: { idem: string; amount: Minor; credit: string }): Promise<void>;
 }
+export class Refused extends Error {}
+/** Flutterwave's own limit: it will not send back more than a payment brought in. */
+export const OVER_LIMIT = /total refunds cannot be greater/i;
 export interface FlutterwaveConfig { key: string; url: string }
 export function flutterwaveConfig(env: NodeJS.ProcessEnv): FlutterwaveConfig | null {
   const key = env.FLUTTERWAVE_SECRET_KEY?.trim();
@@ -23,8 +27,7 @@ export function flutterwaveConfig(env: NodeJS.ProcessEnv): FlutterwaveConfig | n
   return { key, url: "https://api.flutterwave.com/v3" };
 }
 
-interface Tx { id: number | string; tx_ref: string; amount: number; currency: string; status: string; customer?: { name?: string } | null }
-interface Refund { comment?: string | null; comments?: string | null; status?: string }
+interface Tx { id: number | string; tx_ref: string; amount: number; currency: string; status: string }
 
 export function flutterwave({ key, url }: FlutterwaveConfig): CardPayments {
   const call = async <T>(path: string, body?: object, missing = false): Promise<T | null> => {
@@ -32,10 +35,11 @@ export function flutterwave({ key, url }: FlutterwaveConfig): CardPayments {
       method: body ? "POST" : "GET", signal: AbortSignal.timeout(12_000),
       headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}),
     });
-    const d = (await r.json().catch(() => null)) as { status?: string; message?: string; data?: T } | null;
-    if (r.ok && d?.status === "success") return d.data ?? null;
+    const d = (await r.json().catch(() => null)) as { status?: string; message?: string; data?: T | string } | null;
+    if (r.ok && d?.status === "success") return (d.data as T) ?? null;
     if (missing && (r.status === 404 || r.status === 400)) return null; // Flutterwave has no payment under this reference.
-    throw new Error(`Flutterwave ${body ? "POST" : "GET"} ${path.split("?")[0]} returned ${r.status}: ${String(d?.message ?? "no message").slice(0, 160)}`);
+    const said = `Flutterwave ${body ? "POST" : "GET"} ${path.split("?")[0]} returned ${r.status}: ${String(typeof d?.data === "string" ? d.data : d?.message ?? "no message").slice(0, 160)}`;
+    throw d?.status === "error" && r.status < 500 ? new Refused(said) : new Error(said);
   };
   return {
     name: "Flutterwave",
@@ -46,18 +50,16 @@ export function flutterwave({ key, url }: FlutterwaveConfig): CardPayments {
         customer: { email: "customer@example.com", name: "Confam test customer" }, customizations: { title: "Confam test payment" },
       });
       const link = d?.link ?? "";
-      if (!/^https:\/\/([\w-]+\.)*flutterwave\.com\//.test(link)) throw new Error("Flutterwave did not return a payment page.");
+      if (!/^https:\/\/([\w-]+\.)*(dev-)?flutterwave\.com\//.test(link)) throw new Error("Flutterwave did not return a payment page.");
       return link;
     },
+    // The payer's name is left out: in test mode it is the name of whoever owns the Flutterwave account.
     async find(ref) {
       const t = await call<Tx>(`/transactions/verify_by_reference?tx_ref=${encodeURIComponent(ref)}`, undefined, true);
       if (!t || t.tx_ref !== ref) return null;
-      return { externalId: String(t.id), account: ref, amount: Math.round(Number(t.amount) * 100), currency: t.currency, sender: t.customer?.name || "Card payment", settled: t.status === "successful" };
+      return { externalId: String(t.id), account: ref, amount: Math.round(Number(t.amount) * 100), currency: t.currency, sender: "a test card", settled: t.status === "successful" };
     },
     async refund({ idem, amount, credit }) {
-      // Flutterwave has no key for repeated requests, so look for our own note before sending again.
-      const past = await call<Refund[]>(`/refunds?id=${encodeURIComponent(credit)}`, undefined, true);
-      if (Array.isArray(past) && past.some((r) => (r.comment ?? r.comments) === idem)) return;
       await call(`/transactions/${encodeURIComponent(credit)}/refund`, { amount: (amount / 100).toFixed(2), comments: idem });
     },
   };

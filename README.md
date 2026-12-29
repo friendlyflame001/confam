@@ -73,7 +73,7 @@ On a host without a permanent disk, shops start fresh after each restart.
 - **Simulated:** the bank and the courier. They run behind HTTP with their own database and can fail on purpose.
 - **Real models, when a key is set:** any OpenAI-style endpoint. Tested with Gemini; results in docs/RESULTS.md.
 - **A stand-in:** the "hijacked AI" is a hand-written worst case that tries every tool it can. It is not a real model.
-- **Written, not yet tested against the live service:** card payments through Flutterwave in test mode, offered beside the simulated bank in the New York and Lagos shops. `test/card.test.ts` runs them against a stand-in. The shop never believes the browser that comes back from the payment page; it asks Flutterwave about its own reference. Live keys are refused.
+- **Real, in test mode:** payments through Flutterwave, offered beside the simulated bank in the New York and Lagos shops when a test key is set. On 29 December 2026 a test payment and its refund went through Flutterwave's test service end to end. The shop never believes the browser that comes back from the payment page; it asks Flutterwave about its own reference. Live keys are refused.
 
 ## Credits
 

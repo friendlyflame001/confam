@@ -1,6 +1,7 @@
 import { evidenceFor, getOrder, marketOf, moneyIn, orderOfAccount, refundsTotal, restock, say, shopOfAccount } from "../core/repo.ts";
 import { received } from "../gate/policy.ts";
 import { parseAction } from "../gate/actions.ts";
+import { OVER_LIMIT, Refused, type CardPayments } from "../payments/flutterwave.ts";
 import { http } from "../payments/provider.ts";
 import { handleChat } from "./chat.ts";
 import { enqueue } from "./queue.ts";
@@ -23,6 +24,35 @@ const courier = <T>(ctx: JobContext, path: string, body?: object) =>
     method: body ? "POST" : "GET", headers: { authorization: `Bearer ${ctx.deps.cfg.worldKey}`, "content-type": "application/json" },
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
+
+/**
+ * Send money back to a card. Flutterwave has no key for repeated requests and no way to look one up, so
+ * when an answer is lost we ask again only if its own limit would refuse a second payment. Otherwise a
+ * person has to look: a late refund can be fixed, one paid twice is gone.
+ */
+async function refundCard(ctx: JobContext, card: CardPayments): Promise<boolean> {
+  const { db } = ctx.deps, p = ctx.job.payload;
+  const unsure = !!db.get("SELECT 1 FROM steps WHERE job_id=? AND name='sending'", ctx.job.id);
+  if (unsure) {
+    const paid = db.get<{ n: number }>("SELECT amount n FROM evidence WHERE source=? AND kind='bank_credit' AND external_id=?", card.name, p.card)!.n;
+    const sent = db.get<{ n: number }>("SELECT COALESCE(SUM(json_extract(payload,'$.amount')),0) n FROM jobs WHERE shop_id=? AND kind='send_refund' AND status='done' AND json_extract(payload,'$.card')=?", ctx.job.shop_id, p.card)!.n;
+    if (sent + 2 * p.amount <= paid) {
+      ctx.tx("save", () => {
+        db.run("UPDATE refunds SET status='check' WHERE id=?", p.refundId);
+        ctx.log("refund.unsure", card.name, { amount: p.amount });
+        tell(ctx, p.orderId, "The seller is checking on your refund with the card company.");
+      });
+      return false;
+    }
+  } else ctx.tx("sending", () => true);
+  try { await card.refund({ idem: p.idem, amount: p.amount, credit: p.card }); }
+  catch (e) {
+    if (e instanceof Refused && unsure && OVER_LIMIT.test(e.message)) return true; // The first request did go through.
+    if (e instanceof Refused && !unsure) db.run("DELETE FROM steps WHERE job_id=? AND name='sending'", ctx.job.id); // A clear no: nothing was sent, so trying later is safe.
+    throw e;
+  }
+  return true;
+}
 
 export const HANDLERS: Record<string, Handler> = {
   chat: handleChat,
@@ -121,8 +151,8 @@ export const HANDLERS: Record<string, Handler> = {
   async send_refund(ctx) {
     const { db, bank, card } = ctx.deps, p = ctx.job.payload;
     if (p.card && !card) throw new Error("This refund goes back to a card, but card payments are switched off.");
-    if (p.card) await card!.refund({ idem: p.idem, amount: p.amount, credit: p.card });
-    else await bank.refund({ idem: p.idem, permit: p.permit, amount: p.amount });
+    if (p.card && !(await refundCard(ctx, card!))) return;
+    if (!p.card) await bank.refund({ idem: p.idem, permit: p.permit, amount: p.amount });
     ctx.tx("save", () => {
       if (!db.get("SELECT 1 FROM jobs WHERE shop_id=? AND kind='send_refund' AND id<>? AND status<>'done' AND json_extract(payload,'$.refundId')=?", ctx.job.shop_id, ctx.job.id, p.refundId)) db.run("UPDATE refunds SET status='sent' WHERE id=?", p.refundId);
       ctx.log("refund.sent", p.card ? card!.name : bank.name, { amount: p.amount });
