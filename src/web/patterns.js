@@ -11,11 +11,11 @@ const wrapped = (x, y, draw) => { for (const dx of [-S, 0, S]) for (const dy of 
 
 /** New York: a star quilt, pieced from triangles, with its stitching showing. */
 function quilt() {
-  const [c, g] = sheet("#f3e6cd"), B = S / 2, q = B / 4, navy = "#1e2a78", brick = "#b5342c", sky = "#7f9bd1";
+  const [c, g] = sheet("#f3f7fd"), B = S / 2, q = B / 4, navy = "#0c2a63", brick = "#d0102f", sky = "#5b9bf0";
   const tri = (p, colour) => { g.fillStyle = colour; g.beginPath(); p.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.fill(); };
   for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) {
     const x = i * B, y = j * B, flip = (i + j) % 2, star = flip ? brick : navy, mid = flip ? navy : brick;
-    g.fillStyle = flip ? "#f3e6cd" : "#dfe6f7"; g.fillRect(x, y, B, B);
+    g.fillStyle = flip ? "#cfddf1" : "#dfe9f7"; g.fillRect(x, y, B, B);
     g.fillStyle = mid; g.fillRect(x + q, y + q, 2 * q, 2 * q);
     tri([[x + q, y + 2 * q], [x + 2 * q, y + q], [x + 3 * q, y + 2 * q], [x + 2 * q, y + 3 * q]], sky);
     for (let k = 0; k < 4; k++) { g.save(); g.translate(x + B / 2, y + B / 2); g.rotate((k * Math.PI) / 2); tri([[-q, -q], [-q, -2 * q], [0, -q]], star); tri([[q, -q], [q, -2 * q], [0, -q]], star); g.fillStyle = mid; g.fillRect(-2 * q, -2 * q, q * .5, q * .5); g.restore(); }
@@ -29,32 +29,32 @@ function blockPrint() {
   const [c, g] = sheet("#a3222f"), T = S / 4;
   for (let j = 0; j < 8; j++) for (let i = 0; i < 4; i++) {
     const x = (i + (j % 2 ? .5 : 0)) * T, y = (j + .5) * (T / 2);
-    if (j % 2) wrapped(x, y, (a, b) => { petals(g, a, b, 5, 13, 5, "#f6dfb4", -Math.PI / 2); disc(g, a, b, 3, "#e9a21f"); });
+    if (j % 2) wrapped(x, y, (a, b) => { petals(g, a, b, 5, 13, 5, "#bed0ec", -Math.PI / 2); disc(g, a, b, 3, "#5e91de"); });
     else wrapped(x, y, (a, b) => {
-      g.strokeStyle = "#f6dfb4"; g.lineWidth = 2.4; g.beginPath(); g.moveTo(a, b + 30); g.quadraticCurveTo(a + 5, b + 14, a, b); g.stroke();
-      petals(g, a, b + 17, 2, 17, 5, "#e9a21f", -.5); petals(g, a, b - 6, 7, 21, 6, "#f6dfb4", -Math.PI / 2); petals(g, a, b - 6, 7, 11, 3, "#a3222f", -Math.PI / 2); disc(g, a, b - 6, 4.5, "#e9a21f");
+      g.strokeStyle = "#bed0ec"; g.lineWidth = 2.4; g.beginPath(); g.moveTo(a, b + 30); g.quadraticCurveTo(a + 5, b + 14, a, b); g.stroke();
+      petals(g, a, b + 17, 2, 17, 5, "#5e91de", -.5); petals(g, a, b - 6, 7, 21, 6, "#bed0ec", -Math.PI / 2); petals(g, a, b - 6, 7, 11, 3, "#a3222f", -Math.PI / 2); disc(g, a, b - 6, 4.5, "#5e91de");
     });
   }
-  for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) if ((i + j) % 2) disc(g, (i + .5) * 32, (j + .5) * 32, 1.5, "rgba(246,223,180,.55)");
+  for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) if ((i + j) % 2) disc(g, (i + .5) * 32, (j + .5) * 32, 1.5, "rgba(232,245,242,.55)");
   return c;
 }
 /** São Paulo: chita, the big loud flowers of Brazilian cotton. */
 function chita() {
-  const [c, g] = sheet("#0b6a55");
+  const [c, g] = sheet("#0f3266");
   const flower = (x, y, R, outer, inner) => wrapped(x, y, (a, b) => {
-    petals(g, a, b, 5, R * 1.5, R * .3, "#7fc26b", .5); petals(g, a, b, 8, R, R * .36, outer); petals(g, a, b, 8, R * .66, R * .2, inner, .39); disc(g, a, b, R * .2, "#f4b223"); disc(g, a, b, R * .09, "#7a2338");
+    petals(g, a, b, 5, R * 1.5, R * .3, "#6b8ec2", .5); petals(g, a, b, 8, R, R * .36, outer); petals(g, a, b, 8, R * .66, R * .2, inner, .39); disc(g, a, b, R * .2, "#6193df"); disc(g, a, b, R * .09, "#7a2338");
   });
-  for (const [x, y] of [[250, 20], [30, 250], [262, 262], [480, 470], [20, 470]]) wrapped(x, y, (a, b) => { petals(g, a, b, 6, 20, 7, "#fff3d6"); disc(g, a, b, 5, "#e8542f"); });
-  flower(120, 120, 78, "#e63f77", "#ffc2d3"); flower(385, 140, 66, "#f4b223", "#fff0c2"); flower(140, 385, 66, "#e8542f", "#ffd0b0"); flower(385, 385, 80, "#e63f77", "#ffc2d3");
+  for (const [x, y] of [[250, 20], [30, 250], [262, 262], [480, 470], [20, 470]]) wrapped(x, y, (a, b) => { petals(g, a, b, 6, 20, 7, "#dfe8f6"); disc(g, a, b, 5, "#6193df"); });
+  flower(120, 120, 78, "#e63f77", "#ffc2d3"); flower(385, 140, 66, "#6193df", "#d0ddf1"); flower(140, 385, 66, "#6193df", "#c2d3ed"); flower(385, 385, 80, "#e63f77", "#ffc2d3");
   return c;
 }
 /** Lagos: adire, cotton resist-dyed with indigo. */
 function adire() {
-  const [c, g] = sheet("#1e2a78"), T = S / 4;
+  const [c, g] = sheet("#19417d"), T = S / 4;
   // Uneven dye, the way hand-dipped cloth takes it.
   let seed = 7; const r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 90; i++) { const x = r() * S, y = r() * S, R = 20 + r() * 70, d = g.createRadialGradient(x, y, 0, x, y, R); d.addColorStop(0, r() > .5 ? "rgba(12,18,70,.28)" : "rgba(70,92,190,.2)"); d.addColorStop(1, "transparent"); g.fillStyle = d; g.fillRect(0, 0, S, S); }
-  g.strokeStyle = g.fillStyle = "#cdd8fb"; g.lineCap = "round";
+  for (let i = 0; i < 90; i++) { const x = r() * S, y = r() * S, R = 20 + r() * 70, d = g.createRadialGradient(x, y, 0, x, y, R); d.addColorStop(0, r() > .5 ? "rgba(4,30,60,.28)" : "rgba(60,140,200,.2)"); d.addColorStop(1, "transparent"); g.fillStyle = d; g.fillRect(0, 0, S, S); }
+  g.strokeStyle = g.fillStyle = "#d1e0f7"; g.lineCap = "round";
   const dots = (x, y, R, n, s) => { for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; g.beginPath(); g.arc(x + Math.cos(a) * R + (r() - .5), y + Math.sin(a) * R + (r() - .5), s * (.8 + r() * .4), 0, 7); g.fill(); } };
   for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
     const x = (i + .5) * T, y = (j + .5) * T;

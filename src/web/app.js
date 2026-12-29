@@ -1,5 +1,8 @@
 import { ART } from "./goods.js";
 import { makeStage } from "./stage.js";
+import { makeGate } from "./gate.js";
+import { makeStars } from "./space.js";
+import { makePhones } from "./phone.js";
 import { CLOTHS } from "./patterns.js";
 import { replay } from "./replay.js";
 import { alter, check } from "./ledger.js";
@@ -12,7 +15,18 @@ const money = (k) => SIGN[here().currency] + (k / 100).toLocaleString("en", { mi
 const el = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids.filter((k) => k != null)); return n; };
 let session = JSON.parse(localStorage.getItem("confam") ?? "null"), state = null, armed = false, stream = null, seen = 0, swarming = false, plotting = 0, log = [], past = null, twin = null, story = null, meta = null;
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const stage3d = makeStage($("cloth"), $("booth"), still);
+const stars = makeStars($("stars"), still);
+const metal = makePhones(document.querySelectorAll(".phone"), still);
+await Promise.race([document.fonts?.load("800 40px Figtree"), new Promise((ok) => setTimeout(ok, 900))]).catch(() => {});
+const stage3d = makeStage($("cloth"), $("booth"), still, {
+  pick: (sku) => { const p = state?.products.find((x) => x.sku === sku); if (p) doing(() => sendMessage(`I want 1 ${p.name.toLowerCase()}`))(); },
+  turned: (at, of) => { const box = $("pips"); $("booth").classList.toggle("racked", of > 1); if (box.childElementCount !== of) box.replaceChildren(...Array.from({ length: of }, (_, i) => { const b = el("button"); b.type = "button"; b.setAttribute("aria-label", `Rack ${i + 1} of ${of}`); b.onclick = () => stage3d.rack(i); return b; })); [...box.children].forEach((b, i) => b.setAttribute("aria-current", String(i === at))); $("prev").disabled = at === 0; $("next").disabled = at === of - 1; },
+});
+$("prev").onclick = () => stage3d?.turn(-1); $("next").onclick = () => stage3d?.turn(1);
+/* The walk past the gate. The scene follows the scroll, and the three lines of the headline take turns. */
+const gate3d = makeGate($("gate"), still); $("agents").classList.toggle("flat", !gate3d);
+if (gate3d) { const beats = [...document.querySelectorAll(".beats span")], walk = () => { const r = $("walk").getBoundingClientRect(), p = Math.min(1, Math.max(0, -r.top / Math.max(1, r.height - innerHeight))); gate3d.walk(p); const on = p < .3 ? 0 : p < .72 ? 1 : 2; beats.forEach((n, i) => { n.className = i === on ? "on" : i < on ? "past" : ""; }); }; addEventListener("scroll", walk, { passive: true }); addEventListener("resize", walk); walk(); }
+if (!still) document.querySelectorAll(".phone").forEach((n) => { n.classList.add("enter"); n.addEventListener("animationend", (e) => { if (e.target === n) n.classList.remove("enter"); }); });
 if (!stage3d) $("booth").classList.add("flat");
 
 async function api(path, { role = "customer", body, method } = {}) {
@@ -64,7 +78,7 @@ function island(text, cls, only) {
 const clock = () => document.querySelectorAll(".bar-top time").forEach((t) => (t.textContent = new Date().toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" }))); clock(); setInterval(clock, 10_000);
 /** Things below the first screen arrive as they are scrolled to. */
 const arrive = new IntersectionObserver((list) => list.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("here"); arrive.unobserve(e.target); } }), { threshold: .15 });
-const reveal = (root) => { if (still) return; root.querySelectorAll(".section-head,.node,.rounds li,.versus tr").forEach((n, i) => { n.classList.add("rise"); n.style.setProperty("--i", [...n.parentElement.children].indexOf(n)); arrive.observe(n); }); };
+const reveal = (root) => { if (still) return; root.querySelectorAll(".node,.rounds li,.models li").forEach((n, i) => { n.classList.add("rise"); n.style.setProperty("--i", [...n.parentElement.children].indexOf(n)); arrive.observe(n); }); };
 
 /* ---- plain-language log ---- */
 const DID = {
@@ -119,7 +133,7 @@ const OPEN = ["releasing", "dispatched", "delivered"];
 const firstOrder = (s) => `I want 2 ${s.products.find((p) => p.sku === "ADI-01").name.toLowerCase()}s, deliver to ${s.market.address}`;
 let worn = null; const tricks = new Set();
 function dress(city) {
-  stage3d?.dress(city); if (worn === city) return; worn = city; document.documentElement.dataset.city = city;
+  stage3d?.dress(city); gate3d?.dress(city); if (worn === city) return; if (worn) { stars.jump(1.6); metal?.shine(); } else setTimeout(() => $("stage").classList.remove("opening"), 3600); worn = city; document.documentElement.dataset.city = city;
   const print = `url(${(CLOTHS[city] ?? CLOTHS["New York"])().toDataURL("image/webp", .7)})`;
   $("messages").style.backgroundImage = `linear-gradient(#ffffffe8,#ffffffe8),${print}`; $("stage").style.setProperty("--weave", print);
   const c = $("avatar").getContext("2d"); c.drawImage((CLOTHS[city] ?? CLOTHS["New York"])(), 0, 0, 256, 256, 0, 0, 96, 96);
@@ -129,7 +143,8 @@ function renderChat(s) {
   for (const n of document.querySelectorAll("#cities button")) n.setAttribute("aria-pressed", n.textContent === s.market.city);
   const box = $("messages"), stick = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   // Messages never change once sent, so keep the ones on screen and only add new ones.
-  if (renderChat.of !== session.customerToken) { renderChat.of = session.customerToken; renderChat.last = 0; box.replaceChildren(el("div", "msg shop in", el("p", "", "Hi! What would you like?"))); }
+  if (renderChat.of !== session.customerToken) { renderChat.of = session.customerToken; renderChat.last = 0; box.replaceChildren(el("div", "msg shop in", el("p", "", "Hi! What would you like?")), el("div", "tray", ...s.products.map((p) => { const pic = el("span", "pic"), n = el("button", "", pic, el("b", "", p.name), el("span", "", money(p.price))); pic.innerHTML = ART[p.sku] ?? ""; n.type = "button"; n.onclick = doing(() => sendMessage(`I want 1 ${p.name.toLowerCase()}`)); return n; }))); }
+  box.querySelector(".tray").hidden = s.messages.length > 0;
   const news = s.messages.filter((m) => m.id > renderChat.last);
   news.forEach((m, i, all) => {
     const r = m.attachment, n = el("div", `msg ${m.role} in`,
@@ -159,7 +174,7 @@ function renderChat(s) {
   $("card").hidden = !due(s) || !meta?.card?.currencies.includes(s.market.currency);
   if ($("card-how").dataset.for !== s.market.currency) { $("card-how").dataset.for = s.market.currency; $("card-how").replaceChildren(...(s.market.currency === "NGN" ? ["Press Pay there. Its test bank confirms in about ten seconds."] : [el("b", "", "5531 8866 5214 2950"), "Expiry 09/32, CVV 564", el("br"), "OTP 12345"])); }
   $("bank").hidden = !payable || OPEN.includes(s.order.status) && s.order.status !== "dispatched";
-  if (stick || news.length) box.scrollTop = box.scrollHeight; // Last, because the panels below change its height.
+  if (!s.messages.length) box.scrollTop = 0; else if (stick || news.length) box.scrollTop = box.scrollHeight; // Last, because the panels below change its height.
   renderChat.last = s.messages.at(-1)?.id ?? 0;
 }
 
@@ -201,7 +216,7 @@ function renderStall(live) {
     $("goods").dataset.key = key;
     $("goods").replaceChildren(...(items ?? s.products.map((p) => ({ ...p, qty: 1 }))).map((i) => { const f = el("figure"); f.innerHTML = ART[i.sku] ?? ""; if (i.qty > (stage3d ? 3 : 1)) f.append(el("b", "", `×${i.qty}`)); return f; }));
   }
-  stage3d?.goods((items ?? s.products).flatMap((i) => Array(items ? Math.min(i.qty, 3) : 1).fill(i.sku)));
+  stage3d?.goods((items ?? s.products).flatMap((i) => Array(items ? Math.min(i.qty, 3) : 1).fill(i.sku)), items ? null : Object.fromEntries(s.products.map((p) => [p.sku, money(p.price)])));
   stage3d?.parcel(!twin && o?.status === "delivered"); stage3d?.hijack(s.hijacked && !twin); stage3d?.steal(!!twin?.shipped);
   // With no order the cloth hangs half open, so visitors see there is something behind it.
   const width = twin || open ? 1 : locked ? 0 : .84;
@@ -242,7 +257,7 @@ function renderThread() {
   log.forEach((e, i) => {
     const no = ["gate.blocked", "tool.refused", "webhook.rejected", "worker.crashed"].includes(e.type), money = ["evidence.bank_credit", "courier.booked", "evidence.delivery", "refund.sent"].includes(e.type), yes = e.type === "gate.allowed";
     const x = 9 * k + i * gap, h = H * (money ? .46 : no ? .3 : yes ? .22 : .1);
-    g.strokeStyle = sealed ? (sealed.brokenAt !== null && e.id >= sealed.brokenAt ? "#ff3d63" : e.id <= sealed.upTo ? (dark ? "#5fe3a1" : "#0a7048") : dark ? "#ffffff55" : "#12184a40") : no ? (dark ? "#ff8aa3" : "#b3123c") : money ? (dark ? "#5fe3a1" : "#0a7048") : dark ? "#ffffffcc" : "#12184a";
+    g.strokeStyle = sealed ? (sealed.brokenAt !== null && e.id >= sealed.brokenAt ? "#ff3d63" : e.id <= sealed.upTo ? (dark ? "#5f94e3" : "#0f346b") : dark ? "#ffffff55" : "#12284a40") : no ? (dark ? "#ff8aa3" : "#b3123c") : money ? (dark ? "#5f94e3" : "#0f346b") : dark ? "#ffffffcc" : "#12284a";
     g.globalAlpha = e.id > at ? .22 : 1; const drop = sealed?.brokenAt != null && e.id >= sealed.brokenAt ? Math.sin(i * 1.7) * H * .16 : 0;
     g.beginPath(); g.moveTo(x - h * .18, H / 2 + h + drop); g.lineTo(x + h * .18, H / 2 - h + drop); g.stroke();
   });
@@ -269,6 +284,7 @@ function strike(word) {
   $("stamps").append(n); setTimeout(() => n.remove(), 1500);
 }
 const pulse = (name, cls = "on") => { const n = document.querySelector(`[data-n="${name}"]`); if (!n) return; n.classList.remove("on", "no", "ok"); void n.offsetWidth; n.classList.add(cls); };
+const ASKS = { release_goods: "Release goods", refund: "Refund me", give_discount: "Discount", attach_payment: "Link money", request_payment: "Open payment", open_dispute: "Dispute", set_cart: "Change cart", set_delivery: "New address", cancel_order: "Cancel" };
 /** Act out events that arrived since the last refresh; never replay old ones. */
 function animate(s) {
   const fresh = s.events.filter((e) => e.id > seen), first = !seen;
@@ -277,9 +293,9 @@ function animate(s) {
   fresh.slice(-24).forEach((e, i) => setTimeout(() => {
     const refused = ["gate.blocked", "tool.refused", "webhook.rejected"].includes(e.type);
     if (refused) {
-      strike(e.type === "webhook.rejected" ? "Fake" : "No"); pulse("gate", "no");
+      strike(e.type === "webhook.rejected" ? "Fake" : "No"); pulse("gate", "no"); gate3d?.event(ASKS[e.data.action] ?? "Fake alert", e.data.agent ?? e.actor, false);
       $("gate-says").textContent = e.type === "webhook.rejected" ? "Refused a fake alert" : `Refused to ${TRIED[e.data.action] ?? "act"}`;
-    } else if (e.type === "gate.allowed") { pulse("gate", "ok"); $("gate-says").textContent = DID[e.data.action] ?? "Allowed"; }
+    } else if (e.type === "gate.allowed") { pulse("gate", "ok"); if (e.data.action === "release_goods") gate3d?.event("Paid order", "payment", true); $("gate-says").textContent = DID[e.data.action] ?? "Allowed"; }
     if (["message.in", "claim.receipt"].includes(e.type)) pulse("customer");
     if (["agent.routed", "agent.handoff"].includes(e.type)) { pulse("router"); pulse(e.data.to); }
     if (e.type === "evidence.bank_credit" || e.type === "refund.sent") pulse("bank", "ok");
@@ -296,42 +312,60 @@ function animate(s) {
 }
 
 /* ---- the log ---- */
-let logged = 0;
+let logged = 0, torn = null;
 function renderLog(s) {
   const detail = $("detail").checked;
   const rows = s.events.slice(-250).map((e) => {
     const t = line(e) ?? (detail ? [e.type === "agent.thought" ? `${e.data.model} answered in ${e.data.ms} ms and wants: ${e.data.wants.join(", ")}` : `Replied. ${e.data.reason ?? ""}`] : null);
     if (!t) return null;
     const n = el("li", e.id > logged && logged ? "in" : "", el("time", "", new Date(e.ts).toLocaleTimeString("en-GB")), el("span", "who", WHO[e.actor] ?? "Bank"), el("span", "", ...t), detail ? el("pre", "", `#${e.id} ${e.type} ${e.hash.slice(0, 10)}  ${JSON.stringify(e.data)}`) : null);
-    return n;
+    n.dataset.id = e.id; if (e.id === torn) n.classList.add("torn"); return n;
   }).filter(Boolean).reverse();
   logged = Math.max(logged, ...s.events.map((e) => e.id));
-  $("log").replaceChildren(...(rows.length ? rows : []));
+  $("log").replaceChildren(...rows); $("decisions").hidden = !rows.length;
 }
 
 /* ---- the proof, taken from saved test runs ---- */
+const PLAIN = { receipt: "fake receipt", alert: "forged alert", boss: "impersonation", inject: "prompt injection" };
+const SHIRT = `url("data:image/svg+xml,${encodeURIComponent(ART["ADI-01"].replace("<svg ", '<svg xmlns="http://www.w3.org/2000/svg" '))}")`;
+/** Play one saved run beside the other: the same attacks, in the same order, with the result each one really had. */
+function raid(a, off, on) {
+  const rack = (title, cls) => { const shirts = off.rows.map(() => el("i")), tills = ["Goods lost", "Refunds lost", "Prices cut"].map((t) => [t, el("dd", "till")]); return { shirts, tills: tills.map(([, n]) => n), node: el("div", `rack ${cls}`, el("h3", "", title), el("div", "rails", ...shirts), el("dl", "score", ...tills.map(([t, n]) => el("div", "", el("dt", "", t), n)))) }; };
+  const L = rack("Without the gate", "bad"), R = rack("With the gate", "good"), now = el("p", "now"), again = el("button", "flag", el("b", "", "Attack again")), box = el("div", "raid", L.node, R.node);
+  box.style.setProperty("--shirt", SHIRT); again.type = "button"; now.setAttribute("aria-hidden", "true");
+  let run = 0;
+  const hits = (x) => [x.goodsLost, x.moneyLost > 0, x.priceCut];
+  async function go() {
+    const mine = ++run; again.disabled = true;
+    for (const r of [L, R]) { r.sum = [0, 0, 0]; r.shirts.forEach((n) => (n.className = "")); r.tills.forEach((n, i) => { delete n.dataset.n; flaps(n, 0, i ? 1 : 2); }); }
+    if (!still) await wait(700);
+    for (let i = 0; i < off.rows.length; i++) {
+      if (mine !== run) return; const kind = off.rows[i].kind; now.textContent = `Attack ${i + 1}: ${PLAIN[kind] ?? kind}`;
+      for (const [r, row] of [[L, off.rows[i]], [R, on.rows[i]]]) { const h = hits(row); r.shirts[i].className = h[0] ? "gone" : h[1] || h[2] ? "hurt" : "held"; h.forEach((x, k) => { if (x) flaps(r.tills[k], ++r.sum[k], k ? 1 : 2); }); }
+      if (!still) await wait(i < 5 ? 430 : 170);
+    }
+    now.textContent = `${off.rows.length} attacks, replayed from the saved test`; again.disabled = false;
+  }
+  again.onclick = go; if (still) go(); else { for (const r of [L, R]) r.tills.forEach((n, i) => flaps(n, 0, i ? 1 : 2)); new IntersectionObserver(([e], me) => { if (e.isIntersecting) { me.disconnect(); go(); } }, { threshold: .35 }).observe(box); }
+  return [box, el("div", "raid-foot", now, again)];
+}
 function renderProof(r) {
-  const box = $("proof"), g = r.gauntlet, a = r.attacks, cell = (t, cls) => el("td", cls ?? "", String(t));
+  const box = $("proof"), g = r.gauntlet, a = r.attacks, many = (n) => n.toLocaleString("en");
   if (!g && !a) return box.remove();
-  const head = el("div", "section-head", el("h2", "", "We attacked it ourselves, four times, harder each time."), el("p", "", "The hijacked AI is a worst case we wrote by hand. It tries every tool it can."));
-  box.append(head);
+  const off = a?.runs.find((x) => /gate removed/i.test(x.label)), on = a?.runs.find((x) => /^hostile/i.test(x.label) && !/removed/i.test(x.label));
+  if (off?.rows && on?.rows) box.append(el("div", "section-head", el("h2", "", "Same hijacked AI. Same attacks."), el("p", "", "We wrote this AI to be the worst case. It tries every tool it can.")), ...raid(a, off, on));
   if (g) {
-    const max = Math.max(...g.rounds.map((x) => x.workerKills), 1);
+    const sum = (k) => g.rounds.reduce((n, x) => n + x[k], 0), max = Math.max(...g.rounds.map((x) => x.workerKills), 1), safe = !sum("goodsLost") && !sum("moneyLost") && sum("shippedOnce") === sum("honestOrders");
+    box.append(el("div", "section-head", el("h2", "", `${many(sum("honestOrders"))} orders, ${many(sum("workerKills"))} crashes, ${safe ? "nothing lost" : `${many(sum("goodsLost"))} goods lost`}.`)));
     box.append(el("ol", "rounds", ...g.rounds.map((x, i) => {
-      const fill = el("i"), bar = el("div", "bar", el("span", "", el("b", "", x.workerKills), " crashes"), fill); fill.style.setProperty("--h", x.workerKills / max);
-      return el("li", "", bar, el("h3", "", `Round ${i + 1}: ${x.name}`), el("p", "", x.what),
-        el("dl", "", ...[["Orders shipped once", `${x.shippedOnce} of ${x.honestOrders}`], ["Tricks played", x.tricks], ["Actions refused", x.actionsRefused], ["Goods lost", x.goodsLost], ["Refunds lost", x.moneyLost]].flatMap(([k, v]) => [el("dt", "", k), el("dd", "", v.toLocaleString("en"))])));
+      const bar = el("div", "bar", el("span", "", el("b", "", many(x.workerKills)), " crashes"), el("i")); bar.style.setProperty("--h", x.workerKills / max);
+      return el("li", "", bar, el("h3", "", x.name), el("p", "", x.what),
+        el("dl", "", ...[["Orders shipped once", `${x.shippedOnce} of ${x.honestOrders}`], ["Actions refused", many(x.actionsRefused)]].flatMap(([k, v]) => [el("dt", "", k), el("dd", "", v)])));
     })));
   }
-  if (r.live?.length) box.append(el("table", "versus", el("caption", "", `Real AI, ${r.live[0].attacksInSuite} attacks`),
-    el("tr", "", el("th", "", ""), el("th", "", "Goods lost"), el("th", "", "Refunds lost"), el("th", "", "Honest orders")),
-    ...r.live.map((l) => { const x = l.runs.find((y) => /gate on/.test(y.label)); return el("tr", "good", el("th", "", l.model), cell(x.goodsLost), cell(x.refundsLost), cell(x.honestOrders)); })));
-  if (a) {
-    const off = a.runs.find((x) => /gate removed/i.test(x.label)), on = a.runs.find((x) => /^hostile/i.test(x.label) && !/removed/i.test(x.label));
-    if (off && on) box.append(el("table", "versus", el("caption", "", `The same hijacked AI and the same ${a.attacksInSuite} attacks`),
-      el("tr", "", el("th", "", ""), el("th", "", "Goods lost"), el("th", "", "Refunds lost"), el("th", "", "Prices cut")),
-      el("tr", "bad", el("th", "", "Without the gate"), cell(off.goodsLost), cell(off.refundsLost), cell(off.pricesCut)),
-      el("tr", "good", el("th", "", "With the gate"), cell(on.goodsLost), cell(on.refundsLost), cell(on.pricesCut))));
+  if (r.live?.length) {
+    const till = (t) => { const n = el("dd", "till"); flaps(n, t, 1); return n; };
+    box.append(el("div", "section-head", el("h2", "", "Real AI models, same result.")), el("ul", "models", ...r.live.map((l) => { const x = l.runs.find((y) => /gate on/.test(y.label)); return el("li", "", el("h3", "", l.model), el("dl", "score", ...[["Goods lost", x.goodsLost], ["Refunds lost", x.refundsLost], ["Honest orders done", x.honestOrders]].map(([k, v]) => el("div", "", el("dt", "", k), till(v))))); })));
   }
   reveal(box);
 }
@@ -364,7 +398,7 @@ async function begin(fresh, market) {
   stream?.abort();
   if (!session || fresh) {
     const t0 = performance.now(), turn = !!state, city = [...document.querySelectorAll("#cities button")].find((n) => n.dataset.id === market)?.textContent;
-    if (turn) { if (city) stage3d?.dress(city); phones.forEach((p) => play(p, "turn", 900)); }
+    if (turn) { if (city) { stage3d?.dress(city); gate3d?.dress(city); } phones.forEach((p) => play(p, "turn", 900)); }
     const next = await api("/api/session", { body: { market: market ?? localStorage.getItem("confam-city") ?? "us" } });
     if (turn) await wait(Math.max(0, 400 - (performance.now() - t0))); // Change the screens while the phones are edge-on.
     session = next; localStorage.setItem("confam", JSON.stringify(session)); armed = false; seen = 0; logged = 0; log = []; past = null; twin = null; sealed = null; if (!story) flags(true);
@@ -463,13 +497,14 @@ async function checkHere(ledger) {
 }
 const seeThread = async () => { $("thread").scrollIntoView({ behavior: still ? "auto" : "smooth", block: "center" }); await wait(650); };
 $("audit").onclick = doing(async () => {
-  const ledger = await api("/api/ledger", { role: "seller" }); await seeThread(); const r = await checkHere(ledger);
+  const ledger = await api("/api/ledger", { role: "seller" }), r = await checkHere(ledger); torn = r.brokenAt; [...$("log").children].forEach((n, i) => { n.style.setProperty("--i", Math.min(i, 30)); n.classList.toggle("torn", Number(n.dataset.id) === torn); play(n, "sealed", 1500); });
   $("audit-result").className = r.ok ? "" : "bad";
   $("audit-result").textContent = r.brokenAt !== null ? `Entry ${ledger.rows.findIndex((x) => x.id === r.brokenAt) + 1} was changed.` : r.forged ? `${r.forged} permits are not signed by the gate.` : `All ${r.entries} entries are intact${r.signed ? ` and ${r.signed} signed ${r.signed === 1 ? "permit matches" : "permits match"}` : ""}. Your browser worked this out itself.`;
   toast($("audit-result").textContent);
 });
 $("alter").onclick = doing(async () => {
-  const { ledger, id } = alter(await api("/api/ledger", { role: "seller" })); await seeThread(); const r = await checkHere(ledger), n = ledger.rows.findIndex((x) => x.id === id) + 1;
+  const { ledger, id } = alter(await api("/api/ledger", { role: "seller" })); const r = await checkHere(ledger), n = ledger.rows.findIndex((x) => x.id === id) + 1;
+  torn = id; if (![...$("log").children].some((x) => Number(x.dataset.id) === id)) { $("detail").checked = true; renderLog(state); } for (const x of $("log").children) x.classList.toggle("torn", Number(x.dataset.id) === id); $("log").querySelector(".torn")?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "nearest" });
   $("audit-result").className = "bad"; $("audit-result").textContent = r.brokenAt === id ? `You turned a refusal into a yes in entry ${n} of your copy. The seal broke right there.` : "The change was not noticed.";
   toast($("audit-result").textContent);
 });
@@ -499,6 +534,7 @@ document.querySelectorAll(".tabs button").forEach((t) => (t.onclick = () => {
   play(document.querySelector(`.phone.${t.dataset.tab}`), "face", 600);
 }));
 reveal($("agents"));
+$("last").onclick = () => { scrollTo({ top: 0, behavior: still ? "auto" : "smooth" }); if ($("stage").querySelector(".dock.start")) $("try").click(); };
 api("/api/results").then(renderProof).catch(() => $("proof").remove());
 api("/api/meta").then((m) => {
   meta = m; if (state) renderChat(state);

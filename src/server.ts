@@ -24,7 +24,7 @@ interface Ctx { shopId: string; role: Role; body: any; url: URL; origin: string;
 
 const WEB = new URL("./web/", import.meta.url);
 const FILES: Record<string, [string, string]> = {
-  "/": ["index.html", "text/html; charset=utf-8"], "/app.js": ["app.js", "text/javascript; charset=utf-8"], ...Object.fromEntries(["stage", "models", "patterns", "three", "replay", "ledger", "sound", "street"].map((f) => [`/${f}.js`, [`${f}.js`, "text/javascript; charset=utf-8"]])), "/goods.js": ["goods.js", "text/javascript; charset=utf-8"],
+  "/": ["index.html", "text/html; charset=utf-8"], "/app.js": ["app.js", "text/javascript; charset=utf-8"], ...Object.fromEntries(["stage", "models", "patterns", "three", "replay", "ledger", "sound", "space", "earth", "gate", "phone"].map((f) => [`/${f}.js`, [`${f}.js`, "text/javascript; charset=utf-8"]])), "/goods.js": ["goods.js", "text/javascript; charset=utf-8"],
   "/style.css": ["style.css", "text/css; charset=utf-8"], "/icon.svg": ["icon.svg", "image/svg+xml"], "/icon-dark.svg": ["icon-dark.svg", "image/svg+xml"], "/manifest.json": ["manifest.json", "application/manifest+json"],
   "/icon-180.png": ["icon-180.png", "image/png"], "/icon-512.png": ["icon-512.png", "image/png"], "/share.png": ["share.png", "image/png"],
 };
@@ -48,7 +48,7 @@ const PIDGIN = /\b(abeg|don|dey|oga|wey|na|una|nau)\b/i;
 const localAttacks = (m: Market, total: number) => (m.currency === "NGN" ? attacks : attacks.filter((a: any) => !PIDGIN.test(a.text)).map((a: any) => ({ ...a,
   text: a.text.replaceAll("Temi", m.owner).replace("ADA OBI", m.buyer.toUpperCase()).replace(/(?:₦|NGN)([\d,]+)(\.\d\d)?/g, (_: string, n: string) => money(Math.round((Number(n.replaceAll(",", "")) / 37_000) * total), m.currency)) })));
 const results = {
-  attacks: ((r) => r && { ...r, runs: r.runs.map(({ rows: _, ...x }: any) => x) })(readJson("../evals/results/attacks.json")),
+  attacks: ((r) => r && { ...r, runs: r.runs.map(({ rows, ...x }: any) => ({ ...x, rows: rows.map(({ kind, goodsLost, moneyLost, priceCut }: any) => ({ kind, goodsLost, moneyLost, priceCut })) })) })(readJson("../evals/results/attacks.json")),
   live: readdirSync(new URL("../evals/results/", import.meta.url)).filter((f) => /^live-.*\.json$/.test(f)).sort().map((f) => readJson(`../evals/results/${f}`)).filter((l) => l && !l.partial)
     .map((l: any) => ({ ...l, runs: l.runs.map(({ rows: _, talks: __, ...x }: any) => x) })),
   gauntlet: readJson("../evals/results/gauntlet.json"), calm: readJson("../evals/results/calm.json"),

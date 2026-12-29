@@ -106,7 +106,9 @@ function checkWords(text: string, f: Facts, got: Minor): string | null {
   const gross = o ? o.items.reduce((s, i) => s + i.price * i.qty, 0) : 0, left = o ? Math.max(0, o.total - got) : 0, extra = o ? Math.max(0, got - o.total) : 0;
   const arrived = new Set<Minor>([got, ...f.credits.map((c) => c.amount ?? 0), f.credits.reduce((s, c) => s + (c.amount ?? 0), 0)]);
   const known = new Set<Minor>([...arrived, f.refunded, ...f.refunds, extra]);
-  for (const p of f.products) for (let q = 1; q <= 10; q++) known.add(p.price * q);
+  // Sums like "3 for $111" count only for goods being talked about, or a big catalogue would excuse almost any number.
+  const said = `${text} ${f.customerText}`.toLowerCase(), about = f.products.filter((p) => o?.items.some((i) => i.sku === p.sku) || p.keywords.split(",").some((k) => new RegExp(`(?<!\\p{L})${k}`, "u").test(said)));
+  for (const p of f.products) for (let q = 1; q <= (!about.length || about.includes(p) ? 10 : 1); q++) known.add(p.price * q);
   if (o) { for (const i of o.items) known.add(i.price * i.qty); known.add(gross).add(o.total).add(left); }
   const quoted = new Set(amountsIn(f.customerText).map((a) => a.amount));
   const goneOut = !!o && ["releasing", "dispatched", "delivered"].includes(o.status), noMoney = !o || got <= 0, unpaid = !!o && ["draft", "awaiting_payment"].includes(o.status) && got < o.total;

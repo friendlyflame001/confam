@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Confam: no money, no goods</title>
 <meta name="description" content="AI agents sell for you by chat. Goods leave only when the bank confirms the money. Try to cheat them.">
-<meta name="theme-color" content="#1b1650">
+<meta name="theme-color" content="#02040a">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-180.png">
 <link rel="manifest" href="/manifest.json">
@@ -14,13 +14,14 @@
 <meta property="og:image" content="{{origin}}/share.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Figtree:wght@400..800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&display=block"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400..800&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Unbounded:wght@800&text=%E2%82%A6%E2%82%B9&display=swap">
 <link rel="stylesheet" href="/style.css">
-<link rel="modulepreload" href="/three.js"><link rel="modulepreload" href="/stage.js"><link rel="modulepreload" href="/models.js"><link rel="modulepreload" href="/patterns.js"><link rel="modulepreload" href="/street.js">
+<link rel="modulepreload" href="/three.js"><link rel="modulepreload" href="/stage.js"><link rel="modulepreload" href="/models.js"><link rel="modulepreload" href="/patterns.js"><link rel="modulepreload" href="/space.js"><link rel="modulepreload" href="/earth.js"><link rel="modulepreload" href="/phone.js"><link rel="modulepreload" href="/gate.js">
 </head>
 <body>
-<div class="stage" id="stage">
+<canvas id="stars" aria-hidden="true"></canvas>
+<div class="stage opening" id="stage">
   <canvas id="cloth" aria-hidden="true"></canvas>
   <header class="top">
     <a class="mark" href="#stage"><img src="/icon-dark.svg" alt="" width="44" height="44">Confam</a>
@@ -48,11 +49,13 @@
     </section>
 
     <section class="stall" aria-label="The goods">
-      <h1 id="headline">No money, no goods.</h1>
-      <p id="subline"></p>
+      <h1 id="headline" data-text="No money, no goods."><span class="w" style="--i:0">No</span> <span class="w" style="--i:1">money,</span> <span class="w" style="--i:2">no</span> <span class="w" style="--i:3">goods.</span></h1>
+      <p id="subline" data-text="AI agents sell for you by chat. Goods leave only when the bank confirms the money.">AI agents sell for you by chat. Goods leave only when the bank confirms the money.</p>
       <div class="booth" id="booth">
         <div id="goods"></div>
         <div id="stamps" aria-hidden="true"></div>
+        <button type="button" class="turn" id="prev" aria-label="Previous rack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 4-8 8 8 8"/></svg></button><button type="button" class="turn" id="next" aria-label="Next rack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 4 8 8-8 8"/></svg></button>
+        <div id="pips"></div>
       </div>
       <dl class="score">
         <div><dt>Actions refused</dt><dd class="till" id="s-refused"></dd></div>
@@ -90,7 +93,10 @@
 
 <main>
   <section id="agents">
-    <div class="section-head"><h2>Agents can ask. Only the gate can act.</h2><p>Nothing a customer or an AI says counts as proof.</p></div>
+    <div class="walk" id="walk"><div class="pin">
+      <canvas id="gate" aria-hidden="true"></canvas>
+      <h2 class="beats"><span>Agents can ask.</span> <span>Only the gate can act.</span> <span>Goods go out when money comes in.</span></h2>
+    </div></div>
     <div id="map" role="img" aria-label="Messages go from the customer to the router, then to one of four agents, then to the gate. Only the gate reaches the bank and the courier.">
       <div class="node" data-n="customer"><b>Customer</b></div>
       <div class="node" data-n="router"><b>Router</b></div>
@@ -98,13 +104,19 @@
       <div class="node gate" data-n="gate"><b>Gate</b><span id="gate-says"></span></div>
       <div class="crew"><div class="node" data-n="bank"><b>Bank</b></div><div class="node" data-n="courier"><b>Courier</b></div><div class="node" data-n="seller"><b>Seller</b></div></div>
     </div>
-    <div class="log-head"><h3>Every decision</h3><label class="check"><input type="checkbox" id="detail"> Details</label><button class="link" id="audit">Check it on this device</button><button class="link" id="alter">Change an entry</button></div>
-    <p id="audit-result" role="status"></p>
-    <ol id="log"></ol>
   </section>
-  <section id="everyone" hidden><p><b id="e-refused"></b> actions refused</p><p><b id="e-shops"></b> shops attacked</p><p><b id="e-lost"></b> goods lost</p></section>
   <section id="proof"></section>
-  <footer id="engine"></footer>
+  <section id="everyone" hidden><p><b id="e-refused"></b> actions refused</p><p><b id="e-shops"></b> shops attacked</p><p><b id="e-lost"></b> goods lost</p></section>
+  <section id="decisions" hidden>
+    <div class="slot"></div>
+    <div class="paper">
+      <h2>Every decision</h2>
+      <div class="log-head"><label class="check"><input type="checkbox" id="detail"> Details</label><button class="link" id="audit">Check it on this device</button><button class="link" id="alter">Change an entry</button></div>
+      <p id="audit-result" role="status"></p>
+      <ol id="log"></ol>
+    </div>
+  </section>
+  <footer><button class="flag" id="last"><b>Rob it yourself</b></button><p id="engine"></p></footer>
 </main>
 <div id="toast" role="alert"></div>
 <script src="/app.js" type="module"></script>
