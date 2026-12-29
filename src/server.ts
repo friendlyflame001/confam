@@ -72,6 +72,8 @@ async function readBody(req: IncomingMessage): Promise<Buffer> {
 const json = (raw: Buffer) => { try { return raw.length ? JSON.parse(raw.toString()) : {}; } catch { throw new HttpError(400, "The request body is not valid JSON."); } };
 /** The address visitors use, for links that must work outside this page. */
 const originOf = (req: IncomingMessage) => { const host = String(req.headers.host ?? ""); return /^[\w.:-]+$/.test(host) ? `${req.headers["x-forwarded-proto"] === "https" ? "https" : "http"}://${host}` : ""; };
+/** Flutterwave sends people back in one of two ways, depending on how they paid. */
+const returnedRef = (q: URLSearchParams): string => { try { return String(q.get("tx_ref") ?? JSON.parse(q.get("response") ?? "{}").txRef ?? ""); } catch { return ""; } };
 const need = (ok: unknown, status: number, message: string) => { if (!ok) throw new HttpError(status, message); };
 
 export interface Running { cfg: Config; db: Db; world: World; supervisor: WorkerPool | null; close(): Promise<void> }
@@ -272,7 +274,7 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
     }
     // Back from the card page. Anyone can open this address, so it only makes us ask the card company.
     if (req.method === "GET" && path === "/paid") {
-      const ref = url.searchParams.get("tx_ref") ?? "", shopId = card && CARD_REF.test(ref) ? shopOfAccount(db, ref) : null;
+      const ref = returnedRef(url.searchParams), shopId = card && CARD_REF.test(ref) ? shopOfAccount(db, ref) : null;
       if (shopId) { limit(`paid:${ref}`, 12, 60 * 60_000); enqueue(db, { shopId, key: `card:${ref}`, kind: "card", payload: { ref, orderId: orderOfAccount(db, ref) } }); }
       return void res.writeHead(303, { location: shopId ? "/#paid" : "/" }).end();
     }

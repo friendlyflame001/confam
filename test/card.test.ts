@@ -32,7 +32,8 @@ async function fakeFlutterwave() {
 async function shopWithCards(cfg: object = {}) {
   const flw = await fakeFlutterwave(), l = await lab({ cfg: { flutterwave: flw.cfg, reconcileEveryMs: 60_000, ...cfg } }), s = await l.shop();
   const card = async () => { const r = await s.call("POST", "/api/pay/card", s.customer, {}); return { ...r, ref: String(r.data.link ?? "").split("/").at(-1)! }; };
-  const back = (ref: string) => fetch(`${l.cfg.baseUrl}/paid?status=successful&tx_ref=${ref}&transaction_id=1`, { redirect: "manual" });
+  let turn = 0; // Flutterwave uses both forms, so the tests do too.
+  const back = (ref: string) => fetch(`${l.cfg.baseUrl}/paid?` + (turn++ % 2 ? `response=${encodeURIComponent(JSON.stringify({ id: 1, txRef: decodeURIComponent(ref), status: "successful" }))}` : `status=successful&tx_ref=${ref}&transaction_id=1`), { redirect: "manual" });
   return { flw, l, s, card, back, done: async () => { await l.stop(); flw.close(); } };
 }
 

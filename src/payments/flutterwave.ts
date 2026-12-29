@@ -46,7 +46,7 @@ export function flutterwave({ key, url }: FlutterwaveConfig): CardPayments {
     currencies: ["NGN", "USD"],
     async open(ref, amount, currency, returnTo) {
       const d = await call<{ link?: string }>("/payments", {
-        tx_ref: ref, amount: (amount / 100).toFixed(2), currency, redirect_url: returnTo, payment_options: "card",
+        tx_ref: ref, amount: (amount / 100).toFixed(2), currency, redirect_url: returnTo, payment_options: currency === "NGN" ? "banktransfer" : "card",
         customer: { email: "customer@example.com", name: "Confam test customer" }, customizations: { title: "Confam test payment" },
       });
       const link = d?.link ?? "";
@@ -57,7 +57,7 @@ export function flutterwave({ key, url }: FlutterwaveConfig): CardPayments {
     async find(ref) {
       const t = await call<Tx>(`/transactions/verify_by_reference?tx_ref=${encodeURIComponent(ref)}`, undefined, true);
       if (!t || t.tx_ref !== ref) return null;
-      return { externalId: String(t.id), account: ref, amount: Math.round(Number(t.amount) * 100), currency: t.currency, sender: "a test card", settled: t.status === "successful" };
+      return { externalId: String(t.id), account: ref, amount: Math.round(Number(t.amount) * 100), currency: t.currency, sender: "a test payment", settled: t.status === "successful" };
     },
     async refund({ idem, amount, credit }) {
       await call(`/transactions/${encodeURIComponent(credit)}/refund`, { amount: (amount / 100).toFixed(2), comments: idem });

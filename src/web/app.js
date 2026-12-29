@@ -157,6 +157,7 @@ function renderChat(s) {
   const payable = !!s.order?.pay_account;
   if (payable && $("bank").dataset.for !== `${s.order.id}:${due(s)}`) { $("bank").dataset.for = `${s.order.id}:${due(s)}`; $("amount").value = (due(s) || s.order.total) / 100; }
   $("card").hidden = !due(s) || !meta?.card?.currencies.includes(s.market.currency);
+  if ($("card-how").dataset.for !== s.market.currency) { $("card-how").dataset.for = s.market.currency; $("card-how").replaceChildren(...(s.market.currency === "NGN" ? ["Press Pay there. Its test bank confirms in about ten seconds."] : [el("b", "", "5531 8866 5214 2950"), "Expiry 09/32, CVV 564", el("br"), "OTP 12345"])); }
   $("bank").hidden = !payable || OPEN.includes(s.order.status) && s.order.status !== "dispatched";
   if (stick || news.length) box.scrollTop = box.scrollHeight; // Last, because the panels below change its height.
   renderChat.last = s.messages.at(-1)?.id ?? 0;
@@ -429,7 +430,7 @@ async function tellStory() {
   finally { if (story === mine || !story) { story = null; twin = null; $("stage").classList.remove("telling"); button.firstChild.textContent = "Watch a robbery fail"; button.style.removeProperty("--done"); flags(shop !== session.sellerToken || !state.order); renderStall(state); } }
 }
 $("story").onclick = $("again").onclick = doing(tellStory);
-$("card-go").onclick = working("card-go", async () => { const { link } = await api("/api/pay/card", { body: {} }); navigator.clipboard?.writeText("5531886652142950").catch(() => {}); location.assign(link); });
+$("card-go").onclick = working("card-go", async () => { const { link } = await api("/api/pay/card", { body: {} }); if (here().currency !== "NGN") navigator.clipboard?.writeText("5531886652142950").catch(() => {}); location.assign(link); });
 $("swarm").onclick = working("swarm", async () => {
   showStall(); past = null; swarming = true; renderStall(state);
   const was = state.hijacked; // The hostile brain can't take an honest order, so place it first.
@@ -503,6 +504,6 @@ api("/api/meta").then((m) => {
   meta = m; if (state) renderChat(state);
   $("cities").append(...m.cities.map((c) => { const n = el("button", "", c.city); n.type = "button"; n.dataset.id = c.id; n.setAttribute("aria-pressed", c.city === state?.market.city); n.onclick = doing(() => { localStorage.setItem("confam-city", c.id); $("audit-result").textContent = ""; return begin(true, c.id); }); return n; })); $("thief").hidden = !m.model;
   if (m.everyone.refused) { $("everyone").hidden = false; const see = new IntersectionObserver(([e]) => { if (!e.isIntersecting) return; see.disconnect(); count($("e-refused"), m.everyone.refused); count($("e-shops"), m.everyone.shops); count($("e-lost"), m.everyone.lost); }); see.observe($("everyone")); }
-  $("engine").textContent = `${m.model ? `Running on ${m.model}` : "Running on fixed rules, with no AI model"}. The bank and courier are simulated.${m.card ? ` Card payments go through ${m.card.name} in test mode.` : ""}`; }).catch(() => {});
+  $("engine").textContent = `${m.model ? `Running on ${m.model}` : "Running on fixed rules, with no AI model"}. The bank and courier are simulated.${m.card ? ` Payments through ${m.card.name} are real test-mode payments.` : ""}`; }).catch(() => {});
 if (location.hash === "#paid") { history.replaceState(null, "", "/"); toast("Asking Flutterwave if the money arrived."); }
 begin(false).catch(() => toast("Can't reach the server. Reload the page to try again."));
