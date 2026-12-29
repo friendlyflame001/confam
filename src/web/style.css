@@ -166,6 +166,14 @@ main>#proof{overflow-x:clip;background:linear-gradient(in oklab,var(--sky1),colo
 
 #toast{position:fixed;left:50%;top:max(14px,env(safe-area-inset-top));translate:-50% -80px;background:#fff;color:var(--ink);border:3px solid var(--ink);padding:11px 18px;border-radius:10px;font-weight:650;opacity:0;pointer-events:none;transition:.45s cubic-bezier(.3,1.4,.5,1);z-index:9;max-width:calc(100vw - 32px);width:max-content}#toast.on{opacity:1;translate:-50% 0}
 
+.top nav{align-items:baseline}.stage:has(.dock.start) #again{display:none}.telling #again{display:none}
+#card summary{cursor:pointer;font-weight:600;text-decoration:underline;text-underline-offset:3px;list-style:none}#card summary::-webkit-details-marker{display:none}#card p{margin:8px 0;line-height:1.5}#card p b{display:block;font-size:16px;letter-spacing:.02em}#card button{width:100%}
+.dock.start{justify-content:center;gap:26px}.dock.start button{flex:0 1 auto}.dock.start button:not(#story,#try),.dock:not(.start) #try,.telling #try{display:none}
+#story{--dye:color-mix(in oklab,var(--sky3) 22%,#d8144a)!important;--word:#fff6e0!important}.dock.start b{padding-inline:38px;font-size:clamp(17px,1.7vw,26px)}
+.telling #story{--dye:color-mix(in oklab,var(--sky3) 20%,#fff3dc)!important;--word:#1b1140!important}.telling #story b{min-width:min(420px,70vw)}.telling #story b::after{content:"";position:absolute;left:7px;right:7px;bottom:25px;height:6px;background:#d8144a;transform-origin:0 50%;scale:var(--done,0) 1;transition:scale .8s cubic-bezier(.2,.8,.2,1)}
+.stage:has(.dock.start) #subline,.telling #subline{font-size:clamp(18px,1.55vw,24px);font-weight:650}
+.dock.out button{animation:unfurl .7s cubic-bezier(.2,1.3,.4,1) backwards}.dock.out button:nth-child(2n){animation-delay:.08s}.dock.out button:nth-child(3n){animation-delay:.16s}@keyframes unfurl{from{transform:rotateX(-88deg);opacity:0}}
+@media (min-width:1081px){.dock:not(.start) #story{display:none}}
 @media (max-width:1080px){
   .stage>.top{overflow-x:clip}
   .top{padding:10px 16px;gap:14px;flex-wrap:wrap}.top nav{display:none}#cities{order:2;width:calc(100% + 16px);margin:0 -8px}#cities button{padding:7px 9px;font-size:14px;white-space:nowrap}.top .link{margin-left:auto}
@@ -175,7 +183,7 @@ main>#proof{overflow-x:clip;background:linear-gradient(in oklab,var(--sky1),colo
   .tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:0 14px 14px}.tabs button{background:#ffffff2e;color:inherit}.stage.hijacked .tabs button{background:#ffffff26}.tabs button[aria-pressed=true],.stage.hijacked .tabs button[aria-pressed=true]{background:var(--marigold);color:var(--ink)}
   .tabs b{margin-left:7px;background:var(--marigold);color:var(--ink);border-radius:9px;padding:1px 8px}
   .stage:not([data-tab=owner]) .owner,.stage[data-tab=owner] .buyer{display:none}
-.dock{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;gap:12px;padding:12px 16px calc(8px + env(safe-area-inset-bottom));background:linear-gradient(#0000,var(--road) 14px)}.dock::before{left:0;right:auto;top:12px;width:max(100%,var(--rail,900px));border-radius:0}.dock button{flex:none}.dock b,.dock.six b{height:68px;font-size:16px;padding:3px 20px 22px}.dock b::before{height:21px}#thread{margin:10px 6px 0}
+.dock{overflow-x:auto;overflow-y:hidden;scrollbar-width:none;gap:12px;padding:12px 16px calc(8px + env(safe-area-inset-bottom));background:linear-gradient(#0000,var(--road) 14px)}.dock::before{left:0;right:auto;top:12px;width:max(100%,var(--rail,900px));border-radius:0}.dock button{flex:none}.dock b,.dock.six b{height:68px;font-size:16px;padding:3px 20px 22px}.dock b::before{height:21px}.dock.start{gap:12px;justify-content:safe center}.dock.start b{font-size:clamp(12.5px,3.75vw,17px);padding-inline:clamp(12px,3.6vw,24px)}.stage:has(.dock.start) #subline{font-size:16.5px}.dock:not(.start) #story{order:9}#thread{margin:10px 6px 0}
   main>section{padding:56px 16px}.section-head{grid-template-columns:1fr;margin-bottom:30px}
   #map{grid-template-columns:1fr;gap:22px}#map>*+*::before{right:auto;left:26px;top:-22px;width:3px;height:22px}.crew{grid-template-columns:1fr 1fr}.node.gate{padding:20px}
   #log li{grid-template-columns:62px 1fr;gap:2px 10px}#log li>:nth-child(n+3){grid-column:1/-1}

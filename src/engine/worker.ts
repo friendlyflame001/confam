@@ -4,11 +4,12 @@ import type { Db } from "../core/db.ts";
 import { appendEvent } from "../core/events.ts";
 import type { Brain } from "../agents/brain.ts";
 import type { Gate } from "../gate/gate.ts";
+import type { CardPayments } from "../payments/flutterwave.ts";
 import type { PaymentProvider } from "../payments/provider.ts";
 import { HANDLERS } from "./handlers.ts";
 import { assertHeld, claim, fail, finish, HOUSEKEEPING, LEASE_MS, LeaseLost, renew, type Job } from "./queue.ts";
 
-export interface Deps { cfg: Config; db: Db; gate: Gate; brain: Brain; bank: PaymentProvider; crash?: () => void }
+export interface Deps { cfg: Config; db: Db; gate: Gate; brain: Brain; bank: PaymentProvider; card: CardPayments | null; crash?: () => void }
 
 /**
  * What a handler works with. `step` and `tx` write their result to a journal; if the process dies

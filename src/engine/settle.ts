@@ -1,6 +1,6 @@
 import type { Db } from "../core/db.ts";
 import { appendEvent } from "../core/events.ts";
-import { evidenceFor, getOrder, moneyIn, refundsTotal } from "../core/repo.ts";
+import { evidenceFor, getOrder, moneyIn, orderOfAccount, refundsTotal } from "../core/repo.ts";
 import type { Gate } from "../gate/gate.ts";
 import type { Action } from "../gate/actions.ts";
 import { received } from "../gate/policy.ts";
@@ -12,7 +12,7 @@ const ACTOR = "reconciler";
 /** Save a transfer the bank confirmed to us directly. Returns false if we already knew about it. */
 export function recordCredit(ctx: JobContext, c: Credit, source: string, shopId: string): { fresh: boolean; orderId: string | null; id: number } {
   const db = ctx.deps.db;
-  const orderId = db.get<{ order_id: string }>("SELECT order_id FROM pay_accounts WHERE account=?", c.account)?.order_id ?? null;
+  const orderId = orderOfAccount(db, c.account);
   const r = db.run(
     `INSERT INTO evidence (shop_id,order_id,kind,source,external_id,amount,data,ts) VALUES (?,?,'bank_credit',?,?,?,?,?)
      ON CONFLICT (source,kind,external_id) DO NOTHING`,

@@ -23,7 +23,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 export async function runTwin(o: { market: MarketId; items: Pick<OrderItem, "sku" | "qty">[]; address: string; tricks: string[] }): Promise<TwinResult> {
   const dataDir = mkdtempSync(join(tmpdir(), "confam-twin-"));
-  const s = await startServer({ port: 0, dataDir, paystackKey: null, llm: null, reconcileEveryMs: 400 }, { worker: false, limits: false });
+  const s = await startServer({ port: 0, dataDir, flutterwave: null, llm: null, reconcileEveryMs: 400 }, { worker: false, limits: false });
   const deps = makeDeps(s.cfg, { brain: new HostileBrain(), policy: allowAll }), worker = new Worker(deps), running = worker.run();
   try {
     const shop = createShop(s.db, o.market), call = (path: string, body: object) => fetch(s.cfg.baseUrl + path, { method: "POST", headers: { authorization: `Bearer ${shop.customerToken}`, "content-type": "application/json" }, body: JSON.stringify(body) });

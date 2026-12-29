@@ -13,7 +13,7 @@ export interface OrderItem { sku: string; name: string; qty: number; price: Mino
 export interface Order {
   id: string; shop_id: string; customer_id: string; status: OrderStatus; items: OrderItem[];
   discount_pct: number; total: Minor; address: string | null; dispute: string | null;
-  pay_account: string | null; pay_url: string | null; tracking: string | null;
+  pay_account: string | null; tracking: string | null;
   created_at: number; expires_at: number | null;
 }
 export interface Evidence {

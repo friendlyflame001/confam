@@ -58,7 +58,7 @@ export interface Lab extends Running { shop(market?: MarketId): Promise<Shop>; s
 /** Server, simulated bank and courier, and an in-process worker whose brain and policy can be swapped. */
 export async function lab(o: { brain?: Brain; policy?: Policy; faults?: Faults; cfg?: Partial<Config>; processWorker?: boolean; workerFile?: string } = {}): Promise<Lab> {
   const dataDir = mkdtempSync(join(tmpdir(), "confam-"));
-  const r = await startServer({ port: 0, dataDir, reconcileEveryMs: 400, paystackKey: null, ...o.cfg }, { worker: !!o.processWorker, limits: false, ...(o.workerFile ? { workerFile: o.workerFile } : {}), ...(o.faults ? { faults: o.faults } : {}) });
+  const r = await startServer({ port: 0, dataDir, reconcileEveryMs: 400, flutterwave: null, ...o.cfg }, { worker: !!o.processWorker, limits: false, ...(o.workerFile ? { workerFile: o.workerFile } : {}), ...(o.faults ? { faults: o.faults } : {}) });
   const deps = o.processWorker ? null : makeDeps(r.cfg, { ...(o.brain ? { brain: o.brain } : {}), ...(o.policy ? { policy: o.policy } : {}) });
   const worker = deps && new Worker(deps);
   const running = worker?.run();

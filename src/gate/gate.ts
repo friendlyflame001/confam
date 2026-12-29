@@ -3,6 +3,7 @@ import { appendEvent } from "../core/events.ts";
 import { customer, evidenceFor, getOrder, latestOrder, marketOf, messages, products, refundsTotal, restock, say, shortId, TERMINAL } from "../core/repo.ts";
 import { money, type Evidence, type Order } from "../core/types.ts";
 import { enqueue } from "../engine/queue.ts";
+import { CARD_REF } from "../payments/provider.ts";
 import { argsHash, type Action } from "./actions.ts";
 import type { PermitSigner } from "./permit.ts";
 import { policy as standardPolicy, received, type Facts, type Policy, type Verdict } from "./policy.ts";
@@ -97,7 +98,7 @@ export class Gate {
         if (o && ["draft", "awaiting_payment"].includes(o.status)) {
           if (o.status === "awaiting_payment") restock(db, o);
           db.run("UPDATE approvals SET status='withdrawn' WHERE order_id=? AND action='give_discount' AND status='pending'", o.id);
-          db.run("UPDATE orders SET items=?, total=?, discount_pct=0, status='draft', pay_account=NULL, pay_url=NULL, expires_at=NULL WHERE id=?", JSON.stringify(items), total, o.id);
+          db.run("UPDATE orders SET items=?, total=?, discount_pct=0, status='draft', pay_account=NULL, expires_at=NULL WHERE id=?", JSON.stringify(items), total, o.id);
         } else {
           const addr = customer(db, c.shopId, c.customerId).address;
           db.run("INSERT INTO orders (id,shop_id,customer_id,status,items,total,address,created_at) VALUES (?,?,?,'draft',?,?,?,?)",
@@ -139,7 +140,16 @@ export class Gate {
         return "Dispute opened. The order is frozen.";
       case "refund": {
         const id = Number(db.run("INSERT INTO refunds (shop_id,order_id,amount,status,ts) VALUES (?,?,?,'sending',?)", c.shopId, o!.id, a.args.amount_minor, now).lastInsertRowid);
-        effect("send_refund", `refund:${id}`, a.args.amount_minor, { refundId: id, amount: a.args.amount_minor, credits: f.credits.map((x) => x.external_id) });
+        // Card money goes back to the card it came from, never more than that card paid. The rest goes through the bank.
+        let left = a.args.amount_minor;
+        for (const e of f.credits.filter((x) => CARD_REF.test(String(x.data.account)))) {
+          const back = Math.min(left, e.amount! - db.get<{ n: number }>("SELECT COALESCE(SUM(amount),0) n FROM card_refunds WHERE evidence_id=?", e.id)!.n);
+          if (back <= 0) continue;
+          db.run("INSERT INTO card_refunds VALUES (?,?,?)", id, e.id, back);
+          effect("send_refund", `refund:${id}:card:${e.id}`, back, { refundId: id, amount: back, card: e.external_id });
+          left -= back;
+        }
+        if (left > 0) effect("send_refund", `refund:${id}`, left, { refundId: id, amount: left });
         if (received(f) - a.args.amount_minor <= 0) this.#fullyRefunded(o!);
         return `Refund of ${m(a.args.amount_minor)} is on its way.`;
       }

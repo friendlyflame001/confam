@@ -11,7 +11,7 @@ export function simBank(cfg: Config): PaymentProvider {
     });
   return {
     name: "simulated bank",
-    open: async (ref) => ({ account: (await call<{ account: string }>("/accounts", { ref })).account, url: null }),
+    open: (ref) => call<{ account: string }>("/accounts", { ref }),
     readWebhook(raw, headers) {
       if (!signatureOk(cfg.webhookSecret, raw, headers["x-world-signature"])) return null;
       const { id, account } = JSON.parse(raw.toString());

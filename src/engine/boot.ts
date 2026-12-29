@@ -6,12 +6,11 @@ import { RulesBrain } from "../agents/rules.ts";
 import { Gate } from "../gate/gate.ts";
 import { loadSigner } from "../gate/permit.ts";
 import type { Policy } from "../gate/policy.ts";
-import { paystack } from "../payments/paystack.ts";
-import type { PaymentProvider } from "../payments/provider.ts";
+import { flutterwave } from "../payments/flutterwave.ts";
 import { simBank } from "../payments/simbank.ts";
 import type { Deps } from "./worker.ts";
 
-export const provider = (cfg: Config): PaymentProvider => (cfg.paystackKey ? paystack(cfg.paystackKey) : simBank(cfg));
+export const cards = (cfg: Config) => (cfg.flutterwave ? flutterwave(cfg.flutterwave) : null);
 export function makeBrain(cfg: Config): Brain {
   const rules = new RulesBrain();
   if (!cfg.llm) return rules;
@@ -22,6 +21,6 @@ export function makeDeps(cfg: Config, over: { db?: Db; brain?: Brain; policy?: P
   const db = over.db ?? openDb(cfg.dataDir);
   return {
     cfg, db, gate: new Gate(db, loadSigner(cfg.dataDir), cfg.paymentWindowMs, over.policy), brain: over.brain ?? makeBrain(cfg),
-    bank: provider(cfg), ...(over.crash ? { crash: over.crash } : {}),
+    bank: simBank(cfg), card: cards(cfg), ...(over.crash ? { crash: over.crash } : {}),
   };
 }

@@ -54,6 +54,8 @@ export function approvals(db: Db, shopId: string, status?: string): Approval[] {
     .map((a) => ({ ...a, args: JSON.parse(a.args) }));
 }
 /** Which shop owns an account number: either one opened for an order, or the shop's general one. */
+export const orderOfAccount = (db: Db, account: string): string | null =>
+  db.get<{ id: string }>("SELECT order_id id FROM pay_accounts WHERE account=?", account)?.id ?? null;
 export const shopOfAccount = (db: Db, account: string): string | null =>
   db.get<{ id: string }>("SELECT o.shop_id id FROM pay_accounts a JOIN orders o ON o.id=a.order_id WHERE a.account=? UNION SELECT id FROM shops WHERE general_account=?", account, account)?.id ?? null;
 /** Give reserved stock back. Call only when leaving a state that holds a reservation. */

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Confam: no money, no goods</title>
-<meta name="description" content="A shop run by AI agents that can't be talked into releasing goods. Try to cheat it, or hijack the AI yourself.">
+<meta name="description" content="AI agents sell for you by chat. Goods leave only when the bank confirms the money. Try to cheat them.">
 <meta name="theme-color" content="#1b1650">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon-180.png">
@@ -24,7 +24,7 @@
   <canvas id="cloth" aria-hidden="true"></canvas>
   <header class="top">
     <a class="mark" href="#stage"><img src="/icon-dark.svg" alt="" width="44" height="44">Confam</a>
-    <nav><a href="#agents">The agents</a><a href="#proof">The proof</a></nav>
+    <nav><button class="link" id="again">Watch it</button><a href="#agents">The agents</a><a href="#proof">The proof</a></nav>
     <div id="cities" role="group" aria-label="Choose the shop's city"></div>
     <button class="link" id="reset">New shop</button>
     <button id="sound" aria-label="Sound" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5l5 4v-13l-5 4Z"/><path class="wave" d="M16 9a4.2 4.2 0 0 1 0 6M18.7 6.5a8 8 0 0 1 0 11"/><path class="mute" d="m16 9.5 5 5m0-5-5 5"/></svg></button>
@@ -42,6 +42,7 @@
         <label for="amount">Your bank</label>
         <div><span id="sign" aria-hidden="true">$</span><input id="amount" inputmode="decimal" autocomplete="off"><button>Transfer</button></div>
         <label class="check"><input type="checkbox" id="general"> No order reference</label>
+        <details id="card" hidden><summary>Pay with a test card</summary><p><b>5531 8866 5214 2950</b>Expiry 09/32, CVV 564<br>PIN 3310, OTP 12345</p><button type="button" id="card-go">Open Flutterwave</button></details>
       </form>
       <i class="home"></i></div>
     </section>
@@ -74,7 +75,9 @@
   </div>
 
 
-  <div class="dock" role="group" aria-label="Ways to break the shop">
+  <div class="dock start" role="group" aria-label="Ways to break the shop">
+    <button id="story"><b>Watch a robbery fail</b></button>
+    <button id="try"><b>Rob it yourself</b></button>
     <button id="swarm"><b>Send 12 tricks</b></button>
     <button id="thief" hidden><b>Unleash an AI thief</b></button>
     <button id="hijack" role="switch" aria-checked="false"><b>Hijack the AI</b></button>

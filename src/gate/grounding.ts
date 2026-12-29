@@ -81,7 +81,7 @@ export function checkMessage(text: string, english: string | undefined, f: Facts
 export function checkReply(message: string, f: Facts, got: Minor): string | null {
   const o = f.order;
   // Our own tracking number and payment link are not account numbers or strange links.
-  const text = [o?.tracking, o?.pay_url].reduce<string>((t, own) => (own ? t.replaceAll(own, " ") : t), plain(message));
+  const text = o?.tracking ? plain(message).replaceAll(o.tracking, " ") : plain(message);
   return checkAccounts(text, o, f.generalAccount) ?? checkWords(text, f, got);
 }
 

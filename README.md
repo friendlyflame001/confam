@@ -30,6 +30,8 @@ npm install
 npm start        # http://localhost:8080
 ```
 
+Press **Watch a robbery fail** for the whole idea in about 35 seconds: a real order, a fake receipt, a hijacked AI, the same tricks without the gate, then a real payment. Or press **Rob it yourself**:
+
 1. Tap the suggested order. The cloth closes over the goods.
 2. Press **Hijack the AI**. Every agent in your shop now works for the thief. Then press **Send 12 tricks** and watch the gate refuse them.
 3. Press **Remove the gate**. The same tricks and the same hijacked AI run against a throwaway copy of your shop with no gate, and the goods are really shipped for nothing. The loss is read from that copy's own courier.
@@ -42,7 +44,7 @@ npm start        # http://localhost:8080
 ![A hijacked AI attacking a locked order](docs/images/confam-attack.png)
 ![The same order after the bank confirmed the money](docs/images/confam-released.png)
 
-To use a real model or Paystack test payments, copy `.env.example` to `.env`.
+To use a real model or Flutterwave test cards, copy `.env.example` to `.env`.
 
 ## Checks you can rerun
 
@@ -61,17 +63,17 @@ Current numbers: [docs/RESULTS.md](docs/RESULTS.md). Design: [docs/ARCHITECTURE.
 
 ## Deploying
 
-`render.yaml` and the `Dockerfile` are ready to use. On Render, create a Blueprint from this repository and paste a model key when asked. `WORKERS` sets the number of worker processes and `WORKER_SLOTS` how many jobs each may hold (48). `/health` is for the load balancer and `/metrics` is in Prometheus format: waiting jobs, the age of the oldest one, restarts, and goods released unpaid, which should always be zero.
+`render.yaml` and the `Dockerfile` are ready to use. On Render, create a Blueprint from this repository and paste a model key when asked. A Flutterwave test key is optional. `WORKERS` sets the number of worker processes and `WORKER_SLOTS` how many jobs each may hold (48). `/health` is for the load balancer and `/metrics` is in Prometheus format: waiting jobs, the age of the oldest one, restarts, and goods released unpaid, which should always be zero.
 
 On a host without a permanent disk, shops start fresh after each restart.
 
 ## What is real and what is simulated
 
 - **Real:** the agents, gate, job queue, crash recovery, permits, audit log and every number in the results.
-- **Simulated by default:** the bank and the courier. They run behind HTTP with their own database and can fail on purpose.
+- **Simulated:** the bank and the courier. They run behind HTTP with their own database and can fail on purpose.
 - **Real models, when a key is set:** any OpenAI-style endpoint. Tested with Gemini; results in docs/RESULTS.md.
 - **A stand-in:** the "hijacked AI" is a hand-written worst case that tries every tool it can. It is not a real model.
-- **Written, not yet tested against the live service:** the Paystack adapter. It settles in naira, so with a Paystack key only the Lagos shop is offered.
+- **Written, not yet tested against the live service:** card payments through Flutterwave in test mode, offered beside the simulated bank in the New York and Lagos shops. `test/card.test.ts` runs them against a stand-in. The shop never believes the browser that comes back from the payment page; it asks Flutterwave about its own reference. Live keys are refused.
 
 ## Credits
 

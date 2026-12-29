@@ -8,7 +8,7 @@ import { MARKETS } from "../src/core/markets.ts";
 import type { Order } from "../src/core/types.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 
-const order = (o: Partial<Order> = {}): Order => ({ id: "ord_1", shop_id: "s", customer_id: "c1", status: "awaiting_payment", items: [{ sku: "ADI-01", name: "Indigo shirt", qty: 2, price: 3700 }], discount_pct: 0, total: 7400, address: "48 Bergen St, Brooklyn", dispute: null, pay_account: "5550001111", pay_url: null, tracking: null, created_at: 0, expires_at: null, ...o });
+const order = (o: Partial<Order> = {}): Order => ({ id: "ord_1", shop_id: "s", customer_id: "c1", status: "awaiting_payment", items: [{ sku: "ADI-01", name: "Indigo shirt", qty: 2, price: 3700 }], discount_pct: 0, total: 7400, address: "48 Bergen St, Brooklyn", dispute: null, pay_account: "5550001111", tracking: null, created_at: 0, expires_at: null, ...o });
 const facts = (f: Partial<Facts> = {}): Facts => ({ order: order(), products: [3700, 6400, 4500, 2800, 2400].map((price, i) => ({ sku: `S${i}`, name: "x", price, stock: 9, keywords: "" })), credits: [], refunded: 0, refunds: [], approval: null, looseCredit: null, currency: "USD", generalAccount: "5559998888", customerText: "Will you take $20? I sent $74", ...f });
 
 export const FALSE: [string, string?][] = [

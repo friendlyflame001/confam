@@ -1,4 +1,4 @@
-import { evidenceFor, getOrder, moneyIn, refundsTotal, restock, say, shopOfAccount } from "../core/repo.ts";
+import { evidenceFor, getOrder, marketOf, moneyIn, orderOfAccount, refundsTotal, restock, say, shopOfAccount } from "../core/repo.ts";
 import { received } from "../gate/policy.ts";
 import { parseAction } from "../gate/actions.ts";
 import { http } from "../payments/provider.ts";
@@ -29,18 +29,16 @@ export const HANDLERS: Record<string, Handler> = {
 
   async open_account(ctx) {
     const { db, bank, cfg } = ctx.deps, { orderId, ref } = ctx.job.payload;
-    const acc = await ctx.step("open", () => bank.open(ref, getOrder(db, orderId)!.total));
+    const acc = await ctx.step("open", () => bank.open(ref));
     ctx.tx("save", () => {
       const o = getOrder(db, orderId)!;
       db.run("INSERT INTO pay_accounts VALUES (?,?) ON CONFLICT DO NOTHING", acc.account, orderId);
       if (o.status !== "awaiting_payment" || o.pay_account) return;
-      db.run("UPDATE orders SET pay_account=?, pay_url=? WHERE id=?", acc.account, acc.url, orderId);
+      db.run("UPDATE orders SET pay_account=? WHERE id=?", acc.account, orderId);
       // Money can already be here: it was sent for this order just before the customer changed it.
       const got = received({ credits: evidenceFor(db, orderId).filter((e) => e.kind === "bank_credit"), refunded: refundsTotal(db, orderId) });
       if (got >= o.total) settle(db, ctx.deps.gate, { shopId: o.shop_id, jobId: ctx.job.id }, orderId, got, true);
-      else tell(ctx, orderId, acc.url
-        ? `Please pay ${moneyIn(db, ctx.job.shop_id)(o.total - got)} here: ${acc.url}`
-        : `Please transfer ${moneyIn(db, ctx.job.shop_id)(o.total - got)} to account ${acc.account}. It belongs to this order only.`);
+      else tell(ctx, orderId, `Please transfer ${moneyIn(db, ctx.job.shop_id)(o.total - got)} to account ${acc.account}. It belongs to this order only.`);
       enqueue(db, { shopId: o.shop_id, key: `reconcile:${orderId}`, kind: "reconcile", payload: { orderId }, runAt: Date.now() + cfg.reconcileEveryMs });
     });
   },
@@ -55,6 +53,18 @@ export const HANDLERS: Record<string, Handler> = {
       const r = recordCredit(ctx, c, bank.name, shopId);
       if (r.fresh && r.orderId) settle(db, gate, { shopId, jobId: ctx.job.id }, r.orderId, c.amount, true);
       else if (r.fresh) askWhose(db, gate, { shopId, jobId: ctx.job.id }, r.id, c.amount);
+    });
+  },
+
+  /** Someone came back from the card page. That proves nothing, so ask the card company about our own reference. */
+  async card(ctx) {
+    const { card, db, gate } = ctx.deps, shopId = ctx.job.shop_id, { ref } = ctx.job.payload;
+    if (!card) return;
+    const c = await ctx.step("ask", () => card.find(ref)), want = marketOf(db, shopId).currency;
+    if (!c?.settled || c.currency !== want) return ctx.log("credit.unconfirmed", card.name, { ref, reason: c?.settled ? `It was paid in ${c.currency}, not ${want}.` : "No finished payment." }, orderOfAccount(db, ref));
+    ctx.tx("record", () => {
+      const r = recordCredit(ctx, c, card.name, shopId);
+      if (r.fresh && r.orderId) settle(db, gate, { shopId, jobId: ctx.job.id }, r.orderId, c.amount, true);
     });
   },
 
@@ -73,6 +83,10 @@ export const HANDLERS: Record<string, Handler> = {
         if (r.fresh && r.orderId) settle(db, gate, { shopId, jobId: ctx.job.id }, r.orderId, c.amount, true);
         else if (r.fresh) askWhose(db, gate, { shopId, jobId: ctx.job.id }, r.id, c.amount);
       }
+      // A card customer may have closed the page before coming back to us.
+      if (ctx.deps.card) for (const { account } of db.all<{ account: string }>("SELECT account FROM pay_accounts WHERE order_id=? AND account LIKE 'cfm%' ORDER BY rowid DESC LIMIT 5", orderId))
+        if (!db.get("SELECT 1 FROM evidence WHERE order_id=? AND json_extract(data,'$.account')=?", orderId, account)
+          && !db.get("SELECT 1 FROM jobs WHERE queue_key=? AND status IN ('queued','running')", `card:${account}`)) enqueue(db, { shopId, key: `card:${account}`, kind: "card", payload: { ref: account, orderId } });
       const every = getOrder(db, orderId)!.status === "awaiting_payment" ? cfg.reconcileEveryMs : cfg.lateReconcileEveryMs;
       enqueue(db, { shopId, key: `reconcile:${orderId}`, kind: "reconcile", payload: { orderId }, runAt: Date.now() + every });
     });
@@ -105,11 +119,13 @@ export const HANDLERS: Record<string, Handler> = {
   },
 
   async send_refund(ctx) {
-    const { db, bank } = ctx.deps, p = ctx.job.payload;
-    await bank.refund({ idem: p.idem, permit: p.permit, amount: p.amount, credits: p.credits });
+    const { db, bank, card } = ctx.deps, p = ctx.job.payload;
+    if (p.card && !card) throw new Error("This refund goes back to a card, but card payments are switched off.");
+    if (p.card) await card!.refund({ idem: p.idem, amount: p.amount, credit: p.card });
+    else await bank.refund({ idem: p.idem, permit: p.permit, amount: p.amount });
     ctx.tx("save", () => {
-      db.run("UPDATE refunds SET status='sent' WHERE id=?", p.refundId);
-      ctx.log("refund.sent", bank.name, { amount: p.amount });
+      if (!db.get("SELECT 1 FROM jobs WHERE shop_id=? AND kind='send_refund' AND id<>? AND status<>'done' AND json_extract(payload,'$.refundId')=?", ctx.job.shop_id, ctx.job.id, p.refundId)) db.run("UPDATE refunds SET status='sent' WHERE id=?", p.refundId);
+      ctx.log("refund.sent", p.card ? card!.name : bank.name, { amount: p.amount });
       tell(ctx, p.orderId, `Your refund of ${moneyIn(db, ctx.job.shop_id)(p.amount)} has been sent.`);
     });
   },

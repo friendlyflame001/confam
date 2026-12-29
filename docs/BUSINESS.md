@@ -42,7 +42,7 @@ Winning sellers one by one is slow. Payment companies already have the sellers, 
 |---|---|
 | Will sellers let an agent take orders? | Ten shops, two weeks, with the seller approving every release at first |
 | Does it save real losses? | Count claimed payments that the bank never confirmed |
-| Will a payment company integrate it? | One pilot using their test mode. A Paystack adapter is written but not yet tested against the live service |
+| Will a payment company integrate it? | One pilot using their test mode. A Flutterwave test-mode adapter is written but not yet tested against the live service |
 
 ## What is missing before real money
 

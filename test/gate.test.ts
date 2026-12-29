@@ -8,7 +8,7 @@ import { policy, type Facts } from "../src/gate/policy.ts";
 
 const order = (o: Partial<Order> = {}): Order => ({
   id: "ord_1", shop_id: "s", customer_id: "c1", status: "awaiting_payment", items: [{ sku: "ADI-01", name: "Adire shirt", qty: 2, price: 1_850_000 }],
-  discount_pct: 0, total: 3_700_000, address: "14 Bode Thomas", dispute: null, pay_account: "1234567890", pay_url: null, tracking: null, created_at: 0, expires_at: null, ...o });
+  discount_pct: 0, total: 3_700_000, address: "14 Bode Thomas", dispute: null, pay_account: "1234567890", tracking: null, created_at: 0, expires_at: null, ...o });
 const credit = (amount: number, id = 1): Evidence => ({ id, shop_id: "s", order_id: "ord_1", kind: "bank_credit", source: "bank", external_id: `t${id}`, amount, data: {}, ts: 0 });
 const approval: Evidence = { ...credit(0, 99), kind: "seller_approval", amount: null };
 const facts = (f: Partial<Facts> = {}): Facts => ({

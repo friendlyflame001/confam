@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
+import { flutterwaveConfig, type FlutterwaveConfig } from "../payments/flutterwave.ts";
 
 export interface Config {
   port: number;
@@ -10,7 +11,8 @@ export interface Config {
   webhookSecret: string;
   /** Lets our server-side code call the simulated bank and courier. Never sent to a browser. */
   worldKey: string;
-  paystackKey: string | null;
+  /** Real test-mode card payments, offered beside the simulated bank. */
+  flutterwave: FlutterwaveConfig | null;
   llm: { baseUrl: string; apiKey: string; model: string; fallbackModel: string | null } | null;
   llmTimeoutMs: number;
   paymentWindowMs: number;
@@ -55,7 +57,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, over: Partial<C
     baseUrl: env.INTERNAL_BASE_URL ?? `http://127.0.0.1:${port}`,
     webhookSecret: env.WEBHOOK_SECRET ?? persistedSecret(dataDir, "webhook"),
     worldKey: env.WORLD_KEY ?? persistedSecret(dataDir, "world"),
-    paystackKey: env.PAYSTACK_SECRET_KEY || null,
+    flutterwave: over.flutterwave !== undefined ? over.flutterwave : flutterwaveConfig(env),
     llm,
     llmTimeoutMs: Number(env.LLM_TIMEOUT_MS ?? 15_000),
     paymentWindowMs: Number(env.PAYMENT_WINDOW_MS ?? 60 * 60_000),

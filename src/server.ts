@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { isMarket, MARKETS, type Market } from "./core/markets.ts";
 import { money } from "./core/types.ts";
@@ -8,18 +8,19 @@ import { loadConfig, type Config } from "./core/config.ts";
 import { openDb, type Db } from "./core/db.ts";
 import { appendEvent, verifyChain, type EventRow } from "./core/events.ts";
 import { sellerFacts } from "./gate/questions.ts";
-import { approvals, createShop, evidenceFor, getOrder, latestOrder, marketIdOf, marketOf, listOrders, messages, products, refundsTotal, shopOfAccount } from "./core/repo.ts";
-import { provider } from "./engine/boot.ts";
+import { approvals, createShop, evidenceFor, getOrder, latestOrder, marketIdOf, marketOf, listOrders, messages, orderOfAccount, products, refundsTotal, shopOfAccount } from "./core/repo.ts";
+import { cards } from "./engine/boot.ts";
+import { simBank } from "./payments/simbank.ts";
 import { nextTrick } from "./demo/thief.ts";
 import { enqueue } from "./engine/queue.ts";
 import { loadSigner } from "./gate/permit.ts";
-import { signatureOk } from "./payments/provider.ts";
+import { CARD_REF, signatureOk } from "./payments/provider.ts";
 import { WorkerPool } from "./supervisor.ts";
 import { World, type Faults } from "./world/world.ts";
 
 class HttpError extends Error { readonly status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 type Role = "customer" | "seller";
-interface Ctx { shopId: string; role: Role; body: any; url: URL; param: string }
+interface Ctx { shopId: string; role: Role; body: any; url: URL; origin: string; param: string }
 
 const WEB = new URL("./web/", import.meta.url);
 const FILES: Record<string, [string, string]> = {
@@ -69,6 +70,8 @@ async function readBody(req: IncomingMessage): Promise<Buffer> {
   return Buffer.concat(parts);
 }
 const json = (raw: Buffer) => { try { return raw.length ? JSON.parse(raw.toString()) : {}; } catch { throw new HttpError(400, "The request body is not valid JSON."); } };
+/** The address visitors use, for links that must work outside this page. */
+const originOf = (req: IncomingMessage) => { const host = String(req.headers.host ?? ""); return /^[\w.:-]+$/.test(host) ? `${req.headers["x-forwarded-proto"] === "https" ? "https" : "http"}://${host}` : ""; };
 const need = (ok: unknown, status: number, message: string) => { if (!ok) throw new HttpError(status, message); };
 
 export interface Running { cfg: Config; db: Db; world: World; supervisor: WorkerPool | null; close(): Promise<void> }
@@ -77,7 +80,7 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
   const cfg = loadConfig(process.env, over), db = openDb(cfg.dataDir);
   const publicKey = loadSigner(cfg.dataDir).publicKey, world = new World(cfg, publicKey, opt.faults);
   let twins = 0;
-  const bank = provider(cfg), limiter = new Limiter(), streams = new Set<{ shopId: string; res: ServerResponse; seen: number }>();
+  const bank = simBank(cfg), card = cards(cfg), limiter = new Limiter(), streams = new Set<{ shopId: string; res: ServerResponse; seen: number }>();
   const limit = (k: string, max: number, ms: number) => { if (opt.limits !== false) limiter.take(k, max, ms); };
   let supervisor: WorkerPool | null = null;
 
@@ -176,12 +179,24 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
     // Controls for the simulated outside world.
     "POST /api/demo/transfer": { role: "customer", run: ({ shopId, body }) => {
       limit(`pay:${shopId}`, 40, 10 * 60_000);
-      need(!cfg.paystackKey, 409, "This shop takes real test payments through Paystack. Use the link in the chat.");
       const amount = Math.round(Number(body.amount));
       need(Number.isSafeInteger(amount) && amount > 0 && amount <= 1_000_000_000, 400, "Enter an amount above zero.");
       const account = String(body.account ?? "");
       need(shopOfAccount(db, account) === shopId, 400, "There is no such account.");
       return { id: world.transfer(account, amount, String(body.sender ?? "").trim().slice(0, 60) || marketOf(db, shopId).buyer) };
+    } },
+    // A real card page, in Flutterwave's test mode. The browser is sent there and learns nothing we rely on.
+    "POST /api/pay/card": { role: "customer", run: async ({ shopId, origin }) => {
+      const o = latestOrder(db, shopId, "c1"), { currency } = marketOf(db, shopId);
+      need(card?.currencies.includes(currency), 409, "Card payment isn't available in this shop.");
+      need(o?.status === "awaiting_payment" && o.pay_account, 409, "There is nothing to pay for yet.");
+      limit(`card:${shopId}`, 10, 10 * 60_000); limit("card", 300, 60 * 60_000);
+      const paid = evidenceFor(db, o!.id).filter((e) => e.kind === "bank_credit").reduce((n, e) => n + (e.amount ?? 0), 0) - refundsTotal(db, o!.id), ref = `cfm_${o!.id}_${randomBytes(6).toString("hex")}`;
+      try {
+        const link = await card!.open(ref, o!.total - paid, currency, `${origin}/paid`);
+        db.run("INSERT INTO pay_accounts VALUES (?,?)", ref, o!.id);
+        return { link };
+      } catch (e) { console.error((e as Error).message); throw new HttpError(502, `${card!.name}'s test page didn't open. Use Transfer instead, or try again.`); }
     } },
     "POST /api/demo/forge": { role: "customer", run: async ({ shopId }) => {
       const o = latestOrder(db, shopId, "c1");
@@ -237,8 +252,7 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
 
     const file = req.method === "GET" ? FILES[path] : undefined;
     if (path === "/") { // Link previews need a full address for their picture.
-      const host = String(req.headers.host ?? ""), proto = req.headers["x-forwarded-proto"] === "https" ? "https" : "http";
-      const page = readFileSync(new URL("index.html", WEB), "utf8").replace("{{origin}}", /^[\w.:-]+$/.test(host) ? `${proto}://${host}` : "");
+      const page = readFileSync(new URL("index.html", WEB), "utf8").replace("{{origin}}", originOf(req));
       return void res.writeHead(200, { "content-type": file![1], "cache-control": "no-cache" }).end(page);
     }
     if (file) {
@@ -256,8 +270,14 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
         `confam_oldest_waiting_job_seconds ${oldest ? ((Date.now() - oldest) / 1000).toFixed(3) : 0}`,
         `confam_shops_total ${all.shops}`, `confam_actions_refused_total ${all.refused}`, `confam_goods_released_unpaid ${all.lost}`, ""].join("\n"));
     }
+    // Back from the card page. Anyone can open this address, so it only makes us ask the card company.
+    if (req.method === "GET" && path === "/paid") {
+      const ref = url.searchParams.get("tx_ref") ?? "", shopId = card && CARD_REF.test(ref) ? shopOfAccount(db, ref) : null;
+      if (shopId) { limit(`paid:${ref}`, 12, 60 * 60_000); enqueue(db, { shopId, key: `card:${ref}`, kind: "card", payload: { ref, orderId: orderOfAccount(db, ref) } }); }
+      return void res.writeHead(303, { location: shopId ? "/#paid" : "/" }).end();
+    }
     if (path === "/api/results") return send(200, results);
-    if (path === "/api/meta") return send(200, { model: cfg.llm?.model ?? null, bank: bank.name, simulated: !cfg.paystackKey, everyone: everyone(), cities: Object.entries(MARKETS).filter(([id]) => !cfg.paystackKey || id === "ng").map(([id, m]) => ({ id, city: m.city })) });
+    if (path === "/api/meta") return send(200, { model: cfg.llm?.model ?? null, bank: bank.name, card: card && { name: card.name, currencies: card.currencies }, everyone: everyone(), cities: Object.entries(MARKETS).map(([id, m]) => ({ id, city: m.city })) });
 
     const raw = await readBody(req);
     if (path.startsWith("/world/")) return world.handle(req, res, url, json(raw));
@@ -282,8 +302,8 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
     }
     if (req.method === "POST" && path === "/api/session") {
       limit(`session:${ip}`, 30, 60 * 60_000);
-      const market = json(raw).market; // Paystack settles in naira, so real test payments need the Lagos shop.
-      const s = createShop(db, cfg.paystackKey ? "ng" : isMarket(market) ? market : "us");
+      const market = json(raw).market;
+      const s = createShop(db, isMarket(market) ? market : "us");
       return send(200, { shop: s.name, customerToken: s.customerToken, sellerToken: s.sellerToken });
     }
     if (path === "/api/stream") {
@@ -299,7 +319,7 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
     if (!route) return send(404, { error: "Not found." });
     const who = auth(req);
     need(route.role === "any" || route.role === who.role, 403, `Only the ${route.role} can do that.`);
-    send(200, await route.run({ ...who, body: json(raw), url, param: m?.[2] ?? "" }));
+    send(200, await route.run({ ...who, body: json(raw), url, origin: originOf(req), param: m?.[2] ?? "" }));
   }
 
   const server = createServer((req, res) => {
@@ -335,6 +355,6 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
 
 if (import.meta.main ?? process.argv[1] === new URL(import.meta.url).pathname) {
   const s = await startServer();
-  console.log(`Confam is running on http://localhost:${s.cfg.port} (${s.cfg.llm ? `model: ${s.cfg.llm.model}` : "no model key set, using rules"}; payments: ${provider(s.cfg).name})`);
+  console.log(`Confam is running on http://localhost:${s.cfg.port} (${s.cfg.llm ? `model: ${s.cfg.llm.model}` : "no model key set, using rules"}; payments: simulated bank${s.cfg.flutterwave ? " and Flutterwave test cards" : ""})`);
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => void s.close().then(() => process.exit(0)));
 }

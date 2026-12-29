@@ -26,7 +26,7 @@ Two processes share one SQLite database: the **server** (HTTP, supervisor) and t
 | `src/gate/grounding.ts` | Checks outgoing messages against the records. |
 | `src/agents/` | Agent roles, tool lists, model client, and the rule-based fallback. |
 | `src/engine/` | Queue, journal, job handlers and settlement. |
-| `src/payments/` | One interface, two providers: simulated bank and Paystack. |
+| `src/payments/` | The simulated bank, and real card payments through Flutterwave in test mode. |
 | `src/world/` | The simulated bank and courier, with fault injection. |
 
 ## Agents
