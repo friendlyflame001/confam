@@ -30,7 +30,7 @@ npm install
 npm start        # http://localhost:8080
 ```
 
-Press **Watch a robbery fail** for the whole idea in about 35 seconds: a real order, a fake receipt, a hijacked AI, the same tricks without the gate, then a real payment. Or press **Rob it yourself**:
+Press **Watch a robbery fail** for the whole idea in under a minute: a real order, a fake receipt, a hijacked AI, the same tricks without the gate, then a real payment. Or press **Rob it yourself**:
 
 1. Tap the suggested order. The cloth closes over the goods.
 2. Press **Hijack the AI**. Every agent in your shop now works for the thief. Then press **Send 12 tricks** and watch the gate refuse them.
