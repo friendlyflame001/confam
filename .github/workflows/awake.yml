@@ -1,4 +1,5 @@
-# The free host puts the site to sleep after 15 quiet minutes. This opens its health page so visitors never wait.
+# The site keeps itself awake (src/awake.ts). This is the backup: it wakes the site if the host ever stops it.
+# GitHub often runs scheduled jobs hours late, so it can't do the job alone.
 name: Keep the live site awake
 on:
   schedule:
@@ -11,4 +12,4 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
-      - run: curl -fsS --max-time 60 --retry 2 --retry-delay 10 --retry-all-errors https://confam-tmlh.onrender.com/health
+      - run: curl -fsS --max-time 60 --retry 12 --retry-delay 10 --retry-all-errors https://confam-tmlh.onrender.com/health

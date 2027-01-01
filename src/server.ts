@@ -1,3 +1,4 @@
+import { stayAwake } from "./awake.ts";
 import { readdirSync, readFileSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { gzipSync } from "node:zlib";
@@ -358,5 +359,6 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
 if (import.meta.main ?? process.argv[1] === new URL(import.meta.url).pathname) {
   const s = await startServer();
   console.log(`Confam is running on http://localhost:${s.cfg.port} (${s.cfg.llm ? `model: ${s.cfg.llm.model}` : "no model key set, using rules"}; payments: simulated bank${s.cfg.flutterwave ? " and Flutterwave test cards" : ""})`);
+  if (process.env.RENDER_EXTERNAL_URL) stayAwake(process.env.RENDER_EXTERNAL_URL); // Set by Render on every service.
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => void s.close().then(() => process.exit(0)));
 }
