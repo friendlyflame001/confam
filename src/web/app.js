@@ -14,6 +14,9 @@ const here = () => state?.market ?? session?.market ?? { currency: "USD" };
 const money = (k) => SIGN[here().currency] + (k / 100).toLocaleString("en", { minimumFractionDigits: k % 100 ? 2 : 0, maximumFractionDigits: 2 });
 const el = (tag, cls, ...kids) => { const n = document.createElement(tag); if (cls) n.className = cls; n.append(...kids.filter((k) => k != null)); return n; };
 let session = JSON.parse(localStorage.getItem("confam") ?? "null"), state = null, armed = false, stream = null, seen = 0, swarming = false, plotting = 0, log = [], past = null, twin = null, story = null, meta = null;
+/* Ask for the shop right away, while the scene is still being built. */
+const openShop = async (market) => { const { state: next, ...s } = await api("/api/session", { body: { market: market ?? localStorage.getItem("confam-city") ?? "us" } }); return { s, next }; };
+let early = session ? api("/api/state?after=0", { role: "seller" }).then((next) => ({ s: session, next })) : openShop(); early.catch(() => {});
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const stars = makeStars($("stars"), still);
 const metal = makePhones(document.querySelectorAll(".phone"), still);
@@ -87,6 +90,9 @@ function island(text, cls, only) {
 }
 const clock = () => document.querySelectorAll(".bar-top time").forEach((t) => (t.textContent = new Date().toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" }))); clock(); setInterval(clock, 10_000);
 /** Things below the first screen arrive as they are scrolled to. */
+/* Nothing keeps moving where nobody is looking. */
+new IntersectionObserver(([e]) => $("stage").classList.toggle("away", !e.isIntersecting && lifted)).observe($("stage"));
+const nearby = new IntersectionObserver((list) => list.forEach((e) => e.target.classList.toggle("near", e.isIntersecting)), { rootMargin: "80px" });
 const arrive = new IntersectionObserver((list) => list.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("here"); arrive.unobserve(e.target); } }), { threshold: .15 });
 const reveal = (root) => { if (still) return; root.querySelectorAll(".node,.rounds li,.models li").forEach((n, i) => { n.classList.add("rise"); n.style.setProperty("--i", [...n.parentElement.children].indexOf(n)); arrive.observe(n); }); };
 
@@ -148,6 +154,17 @@ function dress(city) {
   $("messages").style.backgroundImage = `linear-gradient(#ffffffe8,#ffffffe8),${print}`; $("stage").style.setProperty("--weave", print);
   const c = $("avatar").getContext("2d"); c.drawImage((CLOTHS[city] ?? CLOTHS["New York"])(), 0, 0, 256, 256, 0, 0, 96, 96);
 }
+let sent = [];
+function bubble(m) {
+  const r = m.attachment; return el("div", `msg ${m.role} in`,
+    r && el("div", "receipt", "Transfer receipt", el("b", "", money(r.amount)), `${r.status ?? "Successful"}, ref ${r.reference}`),
+    el("p", "", m.text),
+    m.stamp?.total ? el("div", "stamp", `Bank: ${money(m.stamp.confirmed)} of ${money(m.stamp.total)}`) : null);
+}
+function typing(on) {
+  const box = $("messages"), dots = box.querySelector(".typing");
+  if (!on) dots?.remove(); else if (!dots || dots !== box.lastElementChild) box.append(dots ?? el("div", "typing in", el("span", "sr", "The shop is typing"), el("i"), el("i"), el("i")));
+}
 function renderChat(s) {
   $("shop").textContent = s.market.shop; $("owner").textContent = s.market.owner; $("sign").textContent = SIGN[s.market.currency]; dress(s.market.city);
   for (const n of document.querySelectorAll("#cities button")) n.setAttribute("aria-pressed", n.textContent === s.market.city);
@@ -157,14 +174,11 @@ function renderChat(s) {
   box.querySelector(".tray").hidden = s.messages.length > 0;
   const news = s.messages.filter((m) => m.id > renderChat.last);
   news.forEach((m, i, all) => {
-    const r = m.attachment, n = el("div", `msg ${m.role} in`,
-      r && el("div", "receipt", "Transfer receipt", el("b", "", money(r.amount)), `${r.status}, ref ${r.reference}`),
-      el("p", "", m.text),
-      m.stamp?.total ? el("div", "stamp", `Bank: ${money(m.stamp.confirmed)} of ${money(m.stamp.total)}`) : null);
-    n.dataset.ts = m.ts; if (tricks.has(m.id)) n.classList.add("thief"); n.hidden = past !== null; n.style.setProperty("--i", Math.max(0, i - all.length + 6)); box.append(n);
+    const was = m.role === "customer" ? sent.findIndex((x) => x.text === m.text) : -1, n = was < 0 ? bubble(m) : sent.splice(was, 1)[0].node;
+    if (was >= 0) { n.replaceChildren(...bubble(m).childNodes); n.classList.remove("in"); }
+    n.dataset.ts = m.ts; if (tricks.has(m.id)) n.classList.add("thief"); n.hidden = past !== null; n.style.setProperty("--i", Math.max(0, i - all.length + 6)); if (was < 0 || n.nextElementSibling?.matches(".msg")) box.append(n);
   });
-  const dots = box.querySelector(".typing");
-  if (!s.busy) dots?.remove(); else box.append(dots ?? el("div", "typing in", el("span", "sr", "The shop is typing"), el("i"), el("i"), el("i")));
+  typing(s.busy || sent.length > 0);
 
   const st = s.order?.status, fresh = !st || ["cancelled", "expired", "refunded"].includes(st);
   const picks = fresh ? [firstOrder(s), `How much ${s.market.city === "Mumbai" ? "are the chappals" : "are the slides"}?`]
@@ -357,7 +371,7 @@ function raid(a, off, on) {
     now.textContent = `${off.rows.length} attacks, replayed from the saved test`; again.disabled = false;
   }
   again.onclick = go; if (still) go(); else { for (const r of [L, R]) r.tills.forEach((n, i) => flaps(n, 0, i ? 1 : 2)); new IntersectionObserver(([e], me) => { if (e.isIntersecting) { me.disconnect(); go(); } }, { threshold: .35 }).observe(box); }
-  return [box, el("div", "raid-foot", now, again)];
+  nearby.observe(box); return [box, el("div", "raid-foot", now, again)];
 }
 function renderProof(r) {
   const box = $("proof"), g = r.gauntlet, a = r.attacks, many = (n) => n.toLocaleString("en");
@@ -381,37 +395,54 @@ function renderProof(r) {
 }
 
 let loading = false, again = false;
+/** Shows a newer picture of the shop. Answers can overtake each other, so an older one is dropped. */
+function take(next) {
+  if (state && log.length && next.now < state.now && next.events.every((e) => e.id <= log.at(-1).id)) return;
+  const last = log.at(-1)?.id ?? 0; log.push(...next.events.filter((e) => e.id > last)); state = { ...next, events: log };
+  renderChat(state); renderOwner(state); renderStall(state); renderLog(state); renderThread(); animate(state);
+}
 async function refresh() {
   if (loading) { again = true; return; }
   loading = true;
   try { const mine = session.sellerToken, next = await api(`/api/state?after=${log.at(-1)?.id ?? 0}`, { role: "seller" });
     if (mine !== session.sellerToken) return void (again = true);
-    log.push(...next.events); state = { ...next, events: log }; renderChat(state); renderOwner(state); renderStall(state); renderLog(state); renderThread(); animate(state); }
+    take(next); }
   finally { loading = false; if (again) { again = false; void refresh().catch(() => {}); } }
 }
-const sendMessage = (text, receipt) => api("/api/messages", { body: { text, ...(receipt ? { receipt: { amount: state.order?.total ?? 0, reference: "TRF-" + Math.floor(1e7 + Math.random() * 9e7) } } : {}) } });
+/** The message shows at once; the server's copy takes its place when it arrives. */
+async function sendMessage(text, receipt) {
+  const paper = receipt ? { amount: state.order?.total ?? 0, reference: "TRF-" + Math.floor(1e7 + Math.random() * 9e7) } : null, box = $("messages"), mine = { text, node: bubble({ role: "customer", text, attachment: paper }) };
+  sent.push(mine); box.querySelector(".tray").hidden = true; box.append(mine.node); typing(true); box.scrollTop = box.scrollHeight;
+  try { return await api("/api/messages", { body: { text, ...(paper ? { receipt: paper } : {}) } }); }
+  catch (e) { sent = sent.filter((x) => x !== mine); mine.node.remove(); typing(state.busy); throw e; }
+}
 
 /** Follow the activity stream, reconnecting whenever the server or the network drops. */
 async function follow(mine) {
   while (stream === mine) {
     try {
-      const r = await fetch("/api/stream", { headers: { authorization: `Bearer ${session.sellerToken}` }, signal: mine.signal });
+      const r = await fetch(`/api/stream?after=${log.at(-1)?.id ?? 0}`, { headers: { authorization: `Bearer ${session.sellerToken}` }, signal: mine.signal });
+      if (r.status === 401) return void begin(true); // The server was replaced and this shop went with it.
       if (!r.ok) throw new Error();
-      await refresh();
-      const reader = r.body.getReader();
-      while (!(await reader.read()).done) void refresh().catch(() => {});
+      const reader = r.body.pipeThrough(new TextDecoderStream()).getReader(); let text = "";
+      for (let got; !(got = await reader.read()).done && stream === mine;) {
+        const parts = (text += got.value).split("\n\n"); text = parts.pop();
+        for (const p of parts) if (p.startsWith("data: ")) take(JSON.parse(p.slice(6)));
+      }
     } catch { /* reconnect below */ }
     await new Promise((ok) => setTimeout(ok, 1500));
   }
 }
 async function begin(fresh, market) {
-  stream?.abort();
+  stream?.abort(); const ready = early && await early.catch(() => null); early = null;
+  if (ready && !fresh) { if (!session) { session = ready.s; localStorage.setItem("confam", JSON.stringify(session)); flags(true); } take(ready.next); stream = new AbortController(); return void follow(stream); }
   if (!session || fresh) {
     const t0 = performance.now(), turn = !!state, city = [...document.querySelectorAll("#cities button")].find((n) => n.dataset.id === market)?.textContent;
     if (turn) { if (city) { stage3d?.dress(city); gate3d?.dress(city); } phones.forEach((p) => play(p, "turn", 900)); }
-    const next = await api("/api/session", { body: { market: market ?? localStorage.getItem("confam-city") ?? "us" } });
+    const { s, next } = await openShop(market);
     if (turn) await wait(Math.max(0, 400 - (performance.now() - t0))); // Change the screens while the phones are edge-on.
-    session = next; localStorage.setItem("confam", JSON.stringify(session)); armed = false; seen = 0; logged = 0; log = []; past = null; twin = null; sealed = null; if (!story) flags(true);
+    session = s; localStorage.setItem("confam", JSON.stringify(session)); armed = false; seen = 0; logged = 0; log = []; sent = []; past = null; twin = null; sealed = null; if (!story) flags(true);
+    take(next); stream = new AbortController(); return void follow(stream);
   }
   try { await refresh(); } catch (e) { if (e.status === 401 && !fresh) return begin(true); throw e; }
   stream = new AbortController(); void follow(stream);

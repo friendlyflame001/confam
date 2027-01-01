@@ -32,6 +32,7 @@ Two processes share one SQLite database: the **server** (HTTP, supervisor) and t
 ## Agents
 
 - **Routing:** obvious messages are routed by rules. Only unclear ones cost a model call.
+- **One call per message:** an agent is asked to send all its steps and its reply together. The gate still judges each step in order, and a reply written before a refused step is thrown away, not sent. When a customer says they paid, the bank is asked before the model is.
 - **Least privilege:** each agent has a short tool list, enforced by the runtime. The order agent has no way to release goods.
 - **Self-correction:** a refused or malformed action comes back with its reason, for up to six rounds. After that the customer gets a status written from the records.
 - **Memory:** agents see a fresh snapshot of the records on every round, plus recent messages. They never rely on their own recollection of an order's state.
@@ -61,7 +62,7 @@ A shop's country decides only its currency, prices and catalogue (`src/core/mark
 
 | Failure | Response |
 |---|---|
-| Model slow, rate-limited or down | Timeout, one retry, fallback model, then rules. A circuit breaker skips a failing model for 30 seconds. |
+| Model slow, rate-limited or down | After 1.8 seconds of silence the next model is asked too, and the first answer wins. Errors get one retry, a spent quota moves straight on, and the rules come last. A circuit breaker skips a failing model for 30 seconds. |
 | Worker killed mid-job | The job reruns. Finished steps, including model answers, come from a journal instead of happening again. |
 | Killed after calling the courier, before saving | The call repeats with the same key and the courier returns the same booking. |
 | Worker freezes and wakes up later | Its lease has a fencing number, so its writes are refused. |

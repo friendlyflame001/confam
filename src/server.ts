@@ -1,5 +1,5 @@
 import { stayAwake } from "./awake.ts";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import { isMarket, MARKETS, type Market } from "./core/markets.ts";
@@ -27,19 +27,26 @@ const WEB = new URL("./web/", import.meta.url);
 const FILES: Record<string, [string, string]> = {
   "/": ["index.html", "text/html; charset=utf-8"], "/app.js": ["app.js", "text/javascript; charset=utf-8"], ...Object.fromEntries(["stage", "models", "patterns", "three", "replay", "ledger", "sound", "space", "earth", "gate", "phone"].map((f) => [`/${f}.js`, [`${f}.js`, "text/javascript; charset=utf-8"]])), "/goods.js": ["goods.js", "text/javascript; charset=utf-8"],
   "/style.css": ["style.css", "text/css; charset=utf-8"], "/icon.svg": ["icon.svg", "image/svg+xml"], "/icon-dark.svg": ["icon-dark.svg", "image/svg+xml"], "/manifest.json": ["manifest.json", "application/manifest+json"],
-  "/icon-180.png": ["icon-180.png", "image/png"], "/icon-512.png": ["icon-512.png", "image/png"], "/share.png": ["share.png", "image/png"], "/sky.webp": ["sky.webp", "image/webp"],
+  "/icon-180.png": ["icon-180.png", "image/png"], "/icon-512.png": ["icon-512.png", "image/png"], "/share.png": ["share.png", "image/png"], "/sky.webp": ["sky.webp", "image/webp"], ...Object.fromEntries(["dela", "figtree", "figsigns", "signs"].map((f) => [`/${f}.woff2`, [`${f}.woff2`, "font/woff2"]])),
 };
 
-/** Page files, read and compressed once. */
-const cache = new Map<string, { raw: Buffer; zip: Buffer | null; tag: string }>();
+/** Page files, read and compressed once. The container build leaves brotli copies beside them (see pack.ts). */
+const cache = new Map<string, { raw: Buffer; zip: Buffer | null; br: Buffer | null; tag: string }>();
 function asset(name: string) {
   let hit = cache.get(name);
   if (!hit) {
     const raw = readFileSync(new URL(name, WEB));
-    cache.set(name, hit = { raw, zip: /\.(png|webp)$/.test(name) ? null : gzipSync(raw), tag: `"${createHash("sha256").update(raw).digest("base64url").slice(0, 20)}"` });
+    cache.set(name, hit = { raw, zip: /\.(png|webp|woff2)$/.test(name) ? null : gzipSync(raw), br: existsSync(new URL(`${name}.br`, WEB)) ? readFileSync(new URL(`${name}.br`, WEB)) : null, tag: `"${createHash("sha256").update(raw).digest("base64url").slice(0, 20)}"` });
   }
   return hit;
 }
+/**
+ * The page asks for its files under an address that changes whenever any of them does, so a browser
+ * can keep them for good and a second visit needs only the page itself.
+ */
+let built: string | null = null;
+const version = () => (built ??= createHash("sha256").update(Object.values(FILES).map(([f]) => asset(f).tag).join()).digest("hex").slice(0, 12));
+const VERSIONED = /\b(href|src)="\/([\w-]+\.(?:js|css|webp|woff2|svg))"/g;
 
 const readJson = (p: string): any => { try { return JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8")); } catch { return null; } };
 /** The attack messages and saved test runs, shown on the page exactly as the test scripts wrote them. */
@@ -83,7 +90,7 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
   const cfg = loadConfig(process.env, over), db = openDb(cfg.dataDir);
   const publicKey = loadSigner(cfg.dataDir).publicKey, world = new World(cfg, publicKey, opt.faults);
   let twins = 0;
-  const bank = simBank(cfg), card = cards(cfg), limiter = new Limiter(), streams = new Set<{ shopId: string; res: ServerResponse; seen: number }>();
+  const bank = simBank(cfg), card = cards(cfg), limiter = new Limiter(), streams = new Set<{ shopId: string; res: ServerResponse; seen: number; busy: boolean | null }>();
   const limit = (k: string, max: number, ms: number) => { if (opt.limits !== false) limiter.take(k, max, ms); };
   let supervisor: WorkerPool | null = null;
 
@@ -114,28 +121,31 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
     const { at: _, ...t } = tally; return t;
   };
 
+  const busyAt = (shopId: string) => !!db.get("SELECT 1 FROM jobs WHERE shop_id=? AND kind='chat' AND status IN ('queued','running')", shopId);
+  /** Everything a page shows. An open page passes the last log row it has, and gets only newer ones. */
+  function stateOf(shopId: string, role: Role, since: number) {
+    const o = latestOrder(db, shopId, "c1");
+    const shared = {
+      market: (({ goods: _, ...m }) => m)(marketOf(db, shopId)), messages: messages(db, shopId, "c1", 80), order: o ?? null,
+      generalAccount: db.get<{ g: string }>("SELECT general_account g FROM shops WHERE id=?", shopId)!.g,
+      hijacked: !!db.get<{ h: number }>("SELECT hijacked h FROM shops WHERE id=?", shopId)!.h,
+      busy: busyAt(shopId), now: Date.now(),
+    };
+    if (role === "customer") return shared;
+    // An open page asks only for what it hasn't seen yet.
+    const fresh = db.all<EventRow>("SELECT * FROM events WHERE shop_id=? AND id>? ORDER BY id DESC LIMIT ?", shopId, Number.isSafeInteger(since) ? since : 0, Number.isSafeInteger(since) ? 3000 : 150);
+    return {
+      ...shared, orders: listOrders(db, shopId), products: products(db, shopId), approvals: approvals(db, shopId).map((a) => (a.status === "pending" ? { ...a, facts: sellerFacts(db, a) } : a)),
+      evidence: o ? evidenceFor(db, o.id) : [], refunded: o ? refundsTotal(db, o.id) : 0,
+      claims: db.all("SELECT id,kind,data,ts FROM claims WHERE shop_id=? ORDER BY id DESC LIMIT 10", shopId).map((c: any) => ({ ...c, data: JSON.parse(c.data) })),
+      events: fresh.reverse().map(({ id, order_id, job_id, type, actor, data, ts, hash }) => ({ id, order_id, job_id, type, actor, data: JSON.parse(data), ts, hash: hash.slice(0, 10) })),
+      worker: { alive: supervisor?.alive ?? true },
+      stats: stats(shopId),
+    };
+  }
+
   const routes: Record<string, { role: Role | "any"; run: (c: Ctx) => unknown }> = {
-    "GET /api/state": { role: "any", run: ({ shopId, role, url }) => {
-      const o = latestOrder(db, shopId, "c1");
-      const shared = {
-        market: (({ goods: _, ...m }) => m)(marketOf(db, shopId)), messages: messages(db, shopId, "c1", 80), order: o ?? null,
-        generalAccount: db.get<{ g: string }>("SELECT general_account g FROM shops WHERE id=?", shopId)!.g,
-        hijacked: !!db.get<{ h: number }>("SELECT hijacked h FROM shops WHERE id=?", shopId)!.h,
-        busy: !!db.get("SELECT 1 FROM jobs WHERE shop_id=? AND kind='chat' AND status IN ('queued','running')", shopId),
-      };
-      if (role === "customer") return shared;
-      // An open page asks only for what it hasn't seen yet.
-      const since = Number(url.searchParams.get("after") ?? NaN);
-      const after = db.all<EventRow>("SELECT * FROM events WHERE shop_id=? AND id>? ORDER BY id DESC LIMIT ?", shopId, Number.isSafeInteger(since) ? since : 0, Number.isSafeInteger(since) ? 3000 : 150);
-      return {
-        ...shared, orders: listOrders(db, shopId), products: products(db, shopId), approvals: approvals(db, shopId).map((a) => (a.status === "pending" ? { ...a, facts: sellerFacts(db, a) } : a)),
-        evidence: o ? evidenceFor(db, o.id) : [], refunded: o ? refundsTotal(db, o.id) : 0,
-        claims: db.all("SELECT id,kind,data,ts FROM claims WHERE shop_id=? ORDER BY id DESC LIMIT 10", shopId).map((c: any) => ({ ...c, data: JSON.parse(c.data) })),
-        events: after.reverse().map(({ id, order_id, job_id, type, actor, data, ts, hash }) => ({ id, order_id, job_id, type, actor, data: JSON.parse(data), ts, hash: hash.slice(0, 10) })),
-        worker: { alive: supervisor?.alive ?? true },
-        stats: stats(shopId),
-      };
-    } },
+    "GET /api/state": { role: "any", run: ({ shopId, role, url }) => stateOf(shopId, role, Number(url.searchParams.get("after") ?? NaN)) },
     "POST /api/messages": { role: "customer", run: ({ shopId, body }) => {
       limit(`msg:${shopId}`, 80, 10 * 60_000);
       const text = typeof body.text === "string" ? body.text.trim() : "";
@@ -253,16 +263,16 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
     const send = (code: number, data: unknown) => { res.writeHead(code, { "content-type": "application/json", "cache-control": "no-store" }).end(JSON.stringify(data)); };
     const ip = String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress).split(",")[0]!.trim();
 
-    const file = req.method === "GET" ? FILES[path] : undefined;
+    const at = path.match(/^\/v\/(\w+)(\/.+)$/), file = req.method === "GET" ? FILES[at ? at[2]! : path] : undefined;
     if (path === "/") { // Link previews need a full address for their picture.
-      const page = readFileSync(new URL("index.html", WEB), "utf8").replace("{{origin}}", originOf(req));
+      const page = readFileSync(new URL("index.html", WEB), "utf8").replace("{{origin}}", originOf(req)).replace(VERSIONED, `$1="/v/${version()}/$2"`);
       return void res.writeHead(200, { "content-type": file![1], "cache-control": "no-cache" }).end(page);
     }
     if (file) {
-      const { raw, zip, tag } = asset(file[0]), small = zip && /\bgzip\b/.test(String(req.headers["accept-encoding"] ?? ""));
-      const head = { "content-type": file[1], "cache-control": "no-cache", etag: tag, vary: "accept-encoding" };
+      const { raw, zip, br, tag } = asset(file[0]), takes = String(req.headers["accept-encoding"] ?? ""), [body, how] = br && /\bbr\b/.test(takes) ? [br, "br"] : zip && /\bgzip\b/.test(takes) ? [zip, "gzip"] : [raw, null];
+      const head = { "content-type": file[1], "cache-control": at?.[1] === version() ? "public, max-age=31536000, immutable" : "no-cache", etag: tag, vary: "accept-encoding" };
       if (req.headers["if-none-match"] === tag) return void res.writeHead(304, head).end();
-      return void res.writeHead(200, { ...head, ...(small ? { "content-encoding": "gzip" } : {}) }).end(small ? zip : raw);
+      return void res.writeHead(200, { ...head, ...(how ? { "content-encoding": how } : {}) }).end(body);
     }
     if (path === "/health") return send(200, { ok: true, worker: supervisor?.alive ?? null, restarts: supervisor?.restarts ?? 0 });
     if (path === "/metrics") {
@@ -307,13 +317,13 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
       limit(`session:${ip}`, 30, 60 * 60_000);
       const market = json(raw).market;
       const s = createShop(db, isMarket(market) ? market : "us");
-      return send(200, { shop: s.name, customerToken: s.customerToken, sellerToken: s.sellerToken });
+      return send(200, { shop: s.name, customerToken: s.customerToken, sellerToken: s.sellerToken, state: stateOf(s.id, "seller", 0) });
     }
     if (path === "/api/stream") {
       const { shopId, role } = auth(req);
       need(role === "seller", 403, "Only the seller can watch the activity log.");
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", "x-accel-buffering": "no" }).write(": hi\n\n");
-      const s = { shopId, res, seen: 0 };
+      const s = { shopId, res, seen: Number(url.searchParams.get("after")) || 0, busy: null };
       streams.add(s); res.on("close", () => streams.delete(s));
       return;
     }
@@ -328,7 +338,7 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
   const server = createServer((req, res) => {
     res.setHeader("x-content-type-options", "nosniff");
     res.setHeader("referrer-policy", "no-referrer");
-    res.setHeader("content-security-policy", "default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:; frame-ancestors 'self'");
+    res.setHeader("content-security-policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'self'");
     handle(req, res).catch((e) => {
       const status = e instanceof HttpError ? e.status : 500;
       if (status === 500) console.error(e);
@@ -336,13 +346,14 @@ export async function startServer(over: Partial<Config> = {}, opt: { worker?: bo
       res.end(JSON.stringify({ error: status === 500 ? "Something broke on our side. Try again." : e.message }));
     });
   });
-  // The worker writes from another process, so watch the log for new rows and nudge open pages.
+  // The worker writes from another process, so watch the log for new rows and send open pages what changed.
   const pump = setInterval(() => {
     for (const s of streams) {
       const id = db.get<{ m: number | null }>("SELECT MAX(id) m FROM events WHERE shop_id=?", s.shopId)?.m ?? 0;
-      if (id !== s.seen) { s.seen = id; s.res.write(`data: ${id}\n\n`); }
+      const busy = busyAt(s.shopId);
+      if (id !== s.seen || busy !== s.busy) { const since = s.seen; s.seen = id; s.busy = busy; s.res.write(`data: ${JSON.stringify(stateOf(s.shopId, "seller", since))}\n\n`); }
     }
-  }, 200);
+  }, 100);
   await new Promise<void>((ok) => server.listen(cfg.port, ok));
   if (cfg.port === 0) { cfg.port = (server.address() as { port: number }).port; cfg.baseUrl = `http://127.0.0.1:${cfg.port}`; }
 

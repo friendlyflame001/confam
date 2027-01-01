@@ -20,7 +20,7 @@ export async function until<T>(what: string, fn: () => T | Promise<T>, ms = 8000
     await sleep(every);
   }
 }
-export interface State { messages: Message[]; order: Order | null; busy: boolean; approvals: Approval[]; events: { type: string; actor: string; data: any }[]; generalAccount: string; products: { sku: string; stock: number }[] }
+export interface State { messages: Message[]; order: Order | null; busy: boolean; approvals: Approval[]; events: { id: number; type: string; actor: string; data: any }[]; generalAccount: string; products: { sku: string; stock: number }[] }
 
 /** One shop with a customer and a seller, driven only through the public HTTP API. */
 export class Shop {

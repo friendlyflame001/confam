@@ -8,7 +8,7 @@ export const glow = canvas(64, 64, (g) => { const r = g.createRadialGradient(32,
 const place = (lon, lat, r = 1) => { const a = ((lon + 180) * Math.PI) / 180, b = ((90 - lat) * Math.PI) / 180; return new T.Vector3(-Math.sin(b) * Math.cos(a) * r, Math.cos(b) * r, Math.sin(b) * Math.sin(a) * r); };
 /** Clouds (top half) and ground texture (bottom half), worked out beforehand by tools/sky.cjs so the page has nothing to calculate. */
 const sky = new T.Texture(); sky.wrapS = T.RepeatWrapping; sky.generateMipmaps = false; sky.minFilter = T.LinearFilter;
-const skyReady = fetch("/sky.webp").then((r) => r.blob()).then((b) => createImageBitmap(b, { imageOrientation: "flipY" })).then((b) => { sky.flipY = false; sky.image = b; sky.needsUpdate = true; }).catch(() => {});
+const skyReady = fetch(new URL("./sky.webp", import.meta.url)).then((r) => r.blob()).then((b) => createImageBitmap(b, { imageOrientation: "flipY" })).then((b) => { sky.flipY = false; sky.image = b; sky.needsUpdate = true; }).catch(() => {});
 /** Prepare a scene's shaders and pictures away from the page's own work, so its first frame is not a long one. */
 export const prepare = (gl, scene, camera) => Promise.race([skyReady.then(() => gl.compileAsync(scene, camera)), new Promise((ok) => setTimeout(ok, 5000))]).catch(() => {});
 const VERT = `varying vec2 vUv;varying vec3 vN,vP,vW;void main(){vUv=uv;vP=position;vN=normalize(mat3(modelMatrix)*normal);vec4 w=modelMatrix*vec4(position,1.);vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;}`;
@@ -88,9 +88,12 @@ export const gloss = (gl, scene, on) => { if (gl.shadowMap.enabled === on) retur
 /** Stars behind the whole page. They stretch into lines when the page moves fast, and jump to warp when asked. */
 export function makeStars(view, still) {
   const g = view.getContext("2d"); let w = 0, h = 0, k = 1, list = [], speed = 0, last = scrollY, warp = 0, before = 0, px = 0, py = 0, gx = 0, gy = 0;
-  const size = () => { k = Math.min(devicePixelRatio || 1, 2); w = innerWidth; h = innerHeight; view.width = w * k; view.height = h * k; const n = Math.min(900, Math.round((w * h) / 2300)); list = Array.from({ length: n }, (_, i) => ({ x: Math.random(), y: Math.random(), z: .15 + Math.random() ** 2.2 * .85, c: i % 9 === 0 ? "#6fb7ff" : i % 41 === 0 ? "#ff6b7d" : "#fff", t: Math.random() * 6 })); };
+  const size = () => { k = Math.min(devicePixelRatio || 1, 1.5); w = innerWidth; h = innerHeight; view.width = w * k; view.height = h * k; const n = Math.min(900, Math.round((w * h) / 2300)); list = Array.from({ length: n }, (_, i) => ({ x: Math.random(), y: Math.random(), z: .15 + Math.random() ** 2.2 * .85, c: i % 9 === 0 ? "#6fb7ff" : i % 41 === 0 ? "#ff6b7d" : "#fff", t: Math.random() * 6 })); };
   function draw(t) {
-    if (!still) requestAnimationFrame(draw); const dt = Math.min(.05, (t - before) / 1000 || .016); before = t; if (document.hidden) return;
+    if (!still) requestAnimationFrame(draw);
+    // Twinkling alone looks the same at half the rate.
+    if (!still && t - before < 30 && warp < .02 && Math.abs(speed) < 4 && scrollY === last) return;
+    const dt = Math.min(.05, (t - before) / 1000 || .016); before = t; if (document.hidden) return;
     const y = scrollY; speed += ((y - last) / Math.max(dt, .008) - speed) * Math.min(1, dt * 9); last = y; warp *= Math.exp(-dt * 1.7); px += (gx - px) * dt * 3; py += (gy - py) * dt * 3;
     g.setTransform(k, 0, 0, k, 0, 0); g.clearRect(0, 0, w, h); g.lineCap = "round"; const run = Math.max(-2600, Math.min(2600, speed)), cx = w / 2, cy = h * .45;
     for (const s of list) {
@@ -98,7 +101,7 @@ export function makeStars(view, still) {
       if (s.x < -.05 || s.x > 1.05) { s.x = Math.random(); s.y = Math.random(); } s.y = ((s.y % 1) + 1) % 1;
       const X = s.x * w - px * s.z * 34, Y = s.y * h - py * s.z * 24, r = s.z * 1.25; g.globalAlpha = (.3 + s.z * .7) * (.78 + .22 * Math.sin(t / 700 + s.t)); g.strokeStyle = g.fillStyle = s.c;
       const vx = warp * (X - cx) * .16 * s.z, vy = warp * (Y - cy) * .16 * s.z + run * s.z * .034;
-      if (Math.abs(vx) + Math.abs(vy) > 1.6) { g.lineWidth = r * 1.5; g.beginPath(); g.moveTo(X, Y); g.lineTo(X - vx, Y + (warp > .05 ? -vy : vy)); g.stroke(); } else { g.beginPath(); g.arc(X, Y, r, 0, 7); g.fill(); }
+      if (Math.abs(vx) + Math.abs(vy) > 1.6) { g.lineWidth = r * 1.5; g.beginPath(); g.moveTo(X, Y); g.lineTo(X - vx, Y + (warp > .05 ? -vy : vy)); g.stroke(); } else if (r < .8) g.fillRect(X - r * .9, Y - r * .9, r * 1.8, r * 1.8); else { g.beginPath(); g.arc(X, Y, r, 0, 7); g.fill(); }
     }
   }
   size(); addEventListener("resize", () => { if (innerWidth !== w || Math.abs(innerHeight - h) > 140) { size(); if (still) draw(0); } });

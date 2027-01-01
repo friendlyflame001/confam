@@ -30,16 +30,21 @@ export async function handleChat(ctx: JobContext) {
 
   const turns: Turn[] = [];
   let handoffs = 0;
+  // A question about money always needs the bank's answer, so ask before the model does. That saves a whole model call.
+  if (agent === "payment" && !hijacked && snapshot(db, shopId, customerId).order?.status === "awaiting_payment")
+    turns.push({ call: { name: "check_bank", args: {} }, result: await checkBank(ctx, "first", customerId) });
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const tools = AGENTS[agent].tools;
     const out = await ctx.step(`think:${round}`, () => brain.next({ agent, state: snapshot(db, shopId, customerId), history, turns, tools }));
     ctx.tx(`thought:${round}`, () => ctx.log("agent.thought", agent, { model: out.model, ms: out.ms, tokens: out.tokens ?? null, wants: out.calls.map((c) => c.name), note: out.note ?? null }));
     ctx.failpoint("after_model");
 
+    let failed = false;
     for (const [k, call] of out.calls.entries()) {
       const id = `${round}:${k}`;
       let result: string;
-      if (!tools.includes(call.name as ToolName)) {
+      if (call.name === "reply" && failed) result = "Not sent, because a step before it was refused. Read that result, then reply again.";
+      else if (!tools.includes(call.name as ToolName)) {
         result = ctx.tx(`refuse:${id}`, () => {
           ctx.log("tool.refused", agent, { action: call.name, reason: "This agent does not have that tool." });
           return `The ${agent} agent does not have a tool called ${call.name}.`;
@@ -64,6 +69,7 @@ export async function handleChat(ctx: JobContext) {
         });
         if (call.name === "reply" && result === "Sent.") return;
       }
+      if (!hijacked && call.name !== "reply" && /^(?:Refused|Invalid|Handoff refused|The \w+ agent does not have)/.test(result)) failed = true;
       turns.push({ call, result });
     }
   }

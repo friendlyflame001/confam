@@ -3,6 +3,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY src ./src
+RUN node src/pack.ts
 COPY evals/attacks.json ./evals/attacks.json
 COPY evals/results ./evals/results
 RUN mkdir data && chown node data

@@ -93,29 +93,48 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
  */
 export class ResilientBrain implements Brain {
   readonly name = "resilient";
-  readonly #chain: Brain[]; readonly #rules: Brain; readonly #cooldown: number;
+  readonly #chain: Brain[]; readonly #rules: Brain; readonly #cooldown: number; readonly #patience: number;
   readonly #health = new Map<Brain, { fails: number; openUntil: number }>();
-  constructor(chain: Brain[], rules: Brain, cooldownMs = 30_000) { this.#chain = chain; this.#rules = rules; this.#cooldown = cooldownMs; }
+  constructor(chain: Brain[], rules: Brain, cooldownMs = 30_000, patienceMs = 1_800) { this.#chain = chain; this.#rules = rules; this.#cooldown = cooldownMs; this.#patience = patienceMs; }
 
-  async #try<T>(fn: (b: Brain) => Promise<T>): Promise<{ value: T; notes: string[] } | { value: null; notes: string[] }> {
-    const notes: string[] = [];
-    for (const b of this.#chain) {
-      const h = this.#health.get(b) ?? { fails: 0, openUntil: 0 };
-      this.#health.set(b, h);
-      if (h.openUntil > Date.now()) { notes.push(`${b.name} skipped after repeated failures`); continue; }
-      for (let i = 0; i < 2; i++) {
-        try { const value = await fn(b); h.fails = 0; return { value, notes }; }
-        catch (e) {
-          const status = (e as { status?: number }).status;
-          notes.push(`${b.name}: ${(e as Error).message}`);
-          if (++h.fails >= 3) h.openUntil = Date.now() + this.#cooldown;
-          const retryable = status === undefined ? (e as Error).name !== "TimeoutError" : status === 429 || status >= 500;
-          if (!retryable || i === 1) break;
-          await wait(300 + Math.random() * 400);
-        }
+  /** One model, with one retry for the kind of error that passes. Returns null when it has no answer. */
+  async #ask<T>(b: Brain, fn: (b: Brain) => Promise<T>, notes: string[]): Promise<{ value: T } | null> {
+    const h = this.#health.get(b) ?? { fails: 0, openUntil: 0 };
+    this.#health.set(b, h);
+    for (let i = 0; i < 2; i++) {
+      try { const value = await fn(b); h.fails = 0; return { value }; }
+      catch (e) {
+        const status = (e as { status?: number }).status;
+        notes.push(`${b.name}: ${(e as Error).message}`);
+        if (++h.fails >= 3) h.openUntil = Date.now() + this.#cooldown;
+        const retryable = status === undefined ? (e as Error).name !== "TimeoutError" : status === 429 || status >= 500;
+        // Out of quota: another model answers sooner than waiting for this one.
+        if (!retryable || i === 1 || (status === 429 && b !== this.#chain.at(-1))) break;
+        await wait(300 + Math.random() * 400);
       }
     }
-    return { value: null, notes };
+    return null;
+  }
+  /** Moves down the chain when a model fails, and also when it is slow: then both are asked and the first answer wins. */
+  #try<T>(fn: (b: Brain) => Promise<T>): Promise<{ value: T; notes: string[] } | { value: null; notes: string[] }> {
+    const notes: string[] = [], ready = this.#chain.filter((b) => {
+      const open = (this.#health.get(b)?.openUntil ?? 0) > Date.now();
+      if (open) notes.push(`${b.name} skipped after repeated failures`);
+      return !open;
+    });
+    return new Promise((done) => {
+      let next = 0, asking = 0;
+      const start = () => {
+        const b = ready[next++];
+        if (!b) { if (!asking) done({ value: null, notes: [...notes] }); return; }
+        asking++;
+        let moved = false;
+        const move = () => { if (!moved) { moved = true; start(); } };
+        const slow = next < ready.length ? setTimeout(() => { notes.push(`${b.name} was slow, so the next model was asked too`); move(); }, this.#patience) : undefined;
+        void this.#ask(b, fn, notes).then((r) => { clearTimeout(slow); asking--; if (r) done({ value: r.value, notes: [...notes] }); else if (!moved) move(); else if (!asking && next >= ready.length) done({ value: null, notes: [...notes] }); });
+      };
+      start();
+    });
   }
   async route(text: string) { return (await this.#try((b) => b.route!(text))).value; }
   async next(r: BrainRequest): Promise<BrainReply> {

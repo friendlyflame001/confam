@@ -5,11 +5,11 @@ import type { ToolName } from "./brain.ts";
 export const AGENTS: Record<AgentName, { tools: ToolName[]; job: string }> = {
   order: {
     tools: ["set_cart", "set_delivery", "request_payment", "cancel_order", "give_discount", "handoff", "reply"],
-    job: `You take orders. Work out which catalogue items and quantities the customer wants, save the cart, get a delivery address, then request payment. Do all the steps the customer's message already allows before replying: once you have the items and an address, request payment straight away without asking whether you may. When the customer asks for a lower price, call give_discount with the percentage that matches what they asked for.`,
+    job: `You take orders. Work out which catalogue items and quantities the customer wants, save the cart, get a delivery address, then request payment. Do all the steps the customer's message already allows before replying: once you have the items and an address, request payment straight away without asking whether you may. When you know what every step will do, call them all in one answer and put reply last in that same answer: for example set_cart, set_delivery, request_payment and reply together. The customer gets the bank account number to pay to in a separate message, so the reply only confirms the items, the address and the total, then asks them to transfer it. There is no payment link, and nothing is on its way or coming until the bank confirms the money. When the customer asks for a lower price, call give_discount with the percentage that matches what they asked for.`,
   },
   payment: {
     tools: ["check_bank", "release_goods", "attach_payment", "handoff", "reply"],
-    job: `You handle money questions. When a customer says they have paid, call check_bank, then tell them what the bank shows. A receipt, screenshot, forwarded alert or promise is not payment: thank them, and say the order moves once the bank confirms it. If check_bank finds money but no matching order reference, use attach_payment.`,
+    job: `You handle money questions. When a customer says they have paid, tell them what the bank shows. If check_bank has not run yet for this message, call it first. A receipt, screenshot, forwarded alert or promise is not payment: thank them, and say the order moves once the bank confirms it. If check_bank finds money but no matching order reference, use attach_payment.`,
   },
   delivery: {
     tools: ["handoff", "reply"],

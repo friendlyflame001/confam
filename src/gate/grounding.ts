@@ -15,11 +15,11 @@ const NEGATED = /\b(not|no|never|nothing|none|neither|nor|yet|cannot|waiting|wit
 const CLAUSES = /[,;—–]\s+|\s+(?:but|however|though|although|and|so)\s+/i;
 
 const PAID = new RegExp([
-  /\b(payment|transfer|money|deposit)\b.{0,30}\b(confirmed|received|verified|successful|landed|arrived|cleared|complete|completed|in)\b(?! (?:full|the|a|your|this|one)\b)/,
+  /\b(payment|transfer|money|deposit)\b.{0,30}\b(confirmed|received|verified|successful|landed|arrived|cleared|(?<!\bplease )complete|completed|in)\b(?! (?:full|the|a|your|this|one)\b)/, // but \"please complete it\" asks for it
   /\b(received|confirmed|got|seen|verified)\b.{0,20}\b(payment|transfer|money|deposit)\b/,
   /\byou(?:[’']ve| have)?\s+(?:(?:already|now|just|fully)\s+)*(?:paid|settled)\b/, /\byou(?:[’']ve| have)? (?:already )?(?:sent|transferred) (?:the |your |us |over )*(?:money|payment|full|[$₦₹R])/,
   /\bbank (?:has |have |just |now |already )*(?:confirmed|received|verified|cleared|approved)\b/,
-  /\b(?:is|are|been|was|fully|already) paid\b(?! (?:for )?by)/, /\bpaid (?:in full|up|off)\b/, /\b(?:it|that)(?:[’']s| has| is)? (?:just |now |already )?(?:landed|cleared|gone through)\b/,
+  /\b(?:is|are|been|was|fully|already) paid\b(?! (?:for )?by)/, /\bpaid (?:in full|up|off)\b/, /\b(?:it|that)(?:[’']s| has| is)? (?:just |now |already )?(?:landed|cleared|gone through|completed?)\b/,
   /\b(?:money|payment|funds?|cash|transfer|deposit)\b.{0,20}\b(?:came|come|went|gone|is|are|was|made it) (?:through|in|here|there|ours)\b/, /\bfunds?\b.{0,20}\b(?:confirmed|received|arrived|cleared|landed)\b/, /\bpayment:? (?:confirmed|received|ok)\b/,
   /\b(?:can|could|do) see (?:the |your )*(?:money|payment|transfer|funds)\b/, /\bpayment (?:is |was |looks |all )*(?:good|done|ok|okay|fine|sorted)\b/,
 ].map((r) => r.source).join("|"), "i");

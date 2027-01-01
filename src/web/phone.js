@@ -32,14 +32,21 @@ export function makePhones(phones, still) {
   }
   const list = [...phones].map((node) => { const c = document.createElement("canvas"); c.className = "body"; c.setAttribute("aria-hidden", "true"); node.prepend(c); node.classList.add("real"); return { node, c, g: c.getContext("2d") }; });
   let tilt = 0, goal = 0, nod = 0, nodGoal = 0, sweep = still ? 0 : 1;
-  function draw() {
+  /** Reading the layout is slow, so it happens only when a size changes, never while the light is moving. */
+  function place() {
     const k = Math.min(devicePixelRatio || 1, 2);
-    for (const { node, c, g } of list) {
-      const w = node.offsetWidth, h = node.offsetHeight; if (!w || !h) continue; build(w, h);
-      const CW = w + PAD * 2, CH = h + PAD * 2, big = k * (parseFloat(getComputedStyle(node).zoom) || 1), pw = Math.round(CW * big), ph = Math.round(CH * big); if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
+    for (const one of list) {
+      const { node } = one;
+      const w = node.offsetWidth, h = node.offsetHeight; if (!w || !h) { one.spot = null; continue; }
+      const CW = w + PAD * 2, CH = h + PAD * 2, big = k * (parseFloat(getComputedStyle(node).zoom) || 1), pw = Math.round(CW * big), ph = Math.round(CH * big);
       // Where the reader's eye is, measured from this phone's own tilted face.
       const turn = (parseFloat(getComputedStyle(node).getPropertyValue("--turn")) || 0) * Math.PI / 180, room = node.parentElement, z = parseFloat(getComputedStyle(node).zoom) || 1, dx = (room.clientWidth / 2) / z - (node.offsetLeft - (node.offsetParent === room ? 0 : room.offsetLeft) + w / 2), dy = -((room.clientHeight / 2) / z - (node.offsetTop - (node.offsetParent === room ? 0 : room.offsetTop) + h / 2)), far = EYE / z, flat = turn === 0;
-      const ex = flat ? 0 : dx * Math.cos(turn) - far * Math.sin(turn), ez = flat ? far : dx * Math.sin(turn) + far * Math.cos(turn), ey = flat ? 0 : dy, near = 200, s = near / ez;
+      const ex = flat ? 0 : dx * Math.cos(turn) - far * Math.sin(turn), ez = flat ? far : dx * Math.sin(turn) + far * Math.cos(turn), ey = flat ? 0 : dy, near = 200, s = near / ez; one.spot = { w, h, CW, CH, pw, ph, turn, ex, ey, ez, near, s };
+    }
+  }
+  function draw() {
+    for (const { c, g, spot } of list) {
+      if (!spot) continue; const { w, h, CW, CH, pw, ph, turn, ex, ey, ez, near, s } = spot; build(w, h); if (c.width !== pw || c.height !== ph) { c.width = pw; c.height = ph; }
       camera.position.set(ex, ey, ez); camera.rotation.set(0, 0, 0); camera.updateMatrixWorld(); camera.projectionMatrix.makePerspective((-CW / 2 - ex) * s, (CW / 2 - ex) * s, (CH / 2 - ey) * s, (-CH / 2 - ey) * s, near, 6000); camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
       scene.environmentRotation.set(nod * .5, turn * 1.4 + tilt * .9 + sweep * 2.4, 0);
       gl.setPixelRatio(1); gl.setSize(pw, ph, false); gl.render(scene, camera); g.clearRect(0, 0, pw, ph); g.drawImage(gl.domElement, 0, 0);
@@ -49,9 +56,9 @@ export function makePhones(phones, still) {
   const wake = () => { if (lazy) draw(); else if (!busy) { last = performance.now(); busy = requestAnimationFrame(run); } };
   // A device that cannot keep up gets still metal: one good picture, and no more work.
   let late = 0, lazy = false, born = performance.now();
-  function run(t) { const raw = (t - last) / 1000, dt = Math.min(.2, raw); last = t; late = raw > .09 && t - born > 5000 ? late + 1 : 0; if (late > 5) { lazy = true; sweep = tilt = nod = goal = nodGoal = busy = 0; draw(); return; } tilt += (goal - tilt) * Math.min(1, dt * 5); nod += (nodGoal - nod) * Math.min(1, dt * 5); sweep *= Math.exp(-dt * 1.3); if (sweep < .004) sweep = 0; draw(); busy = sweep || Math.abs(goal - tilt) > .004 || Math.abs(nodGoal - nod) > .004 ? requestAnimationFrame(run) : 0; }
-  new ResizeObserver(() => { if (still) draw(); else wake(); }).observe(phones[0]); addEventListener("resize", () => (still ? draw() : wake()));
+  function run(t) { if (t - last < 24) { busy = requestAnimationFrame(run); return; } const raw = (t - last) / 1000, dt = Math.min(.2, raw); last = t; late = raw > .09 && t - born > 5000 ? late + 1 : 0; if (late > 5) { lazy = true; sweep = tilt = nod = goal = nodGoal = busy = 0; draw(); return; } tilt += (goal - tilt) * Math.min(1, dt * 5); nod += (nodGoal - nod) * Math.min(1, dt * 5); sweep *= Math.exp(-dt * 1.3); if (sweep < .004) sweep = 0; draw(); busy = sweep || Math.abs(goal - tilt) > .004 || Math.abs(nodGoal - nod) > .004 ? requestAnimationFrame(run) : 0; }
+  const moved = () => { place(); if (still) draw(); else wake(); }, size = new ResizeObserver(moved); phones.forEach((p) => size.observe(p)); addEventListener("resize", moved);
   if (!still) { if (matchMedia("(pointer:fine)").matches) addEventListener("pointermove", (e) => { if (lazy || scrollY > innerHeight) return; goal = (e.clientX / innerWidth) * 2 - 1; nodGoal = (e.clientY / innerHeight) * 2 - 1; wake(); }, { passive: true }); else addEventListener("scroll", () => { if (lazy) return; goal = Math.min(3, scrollY / innerHeight) * .8; wake(); }, { passive: true }); }
-  draw();
+  place(); draw();
   return { /** Let the light run round the metal once. */ shine() { if (!still && !lazy) { sweep = 1; wake(); } } };
 }
